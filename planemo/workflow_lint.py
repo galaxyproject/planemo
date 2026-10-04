@@ -601,27 +601,58 @@ def assert_valid_tool_id_in_tool_shed(
 
     if changeset_revision is not None:
         # The tool version exists in the toolshed; make sure the pinned revision provides it.
-        return _assert_tool_id_in_changeset(tool_id, changeset_revision, repos)
+        return _assert_tool_id_in_changeset(tool_id, changeset_revision, repos, ts)
 
     return None
 
 
-def _assert_tool_id_in_changeset(tool_id: str, changeset_revision: str, repos: dict[str, Any]) -> str | None:
+def _find_revision(repos: dict[str, Any], changeset_revision: str | None) -> dict[str, Any] | None:
+    for repo in repos.values():
+        if isinstance(repo, dict) and repo.get("changeset_revision") == changeset_revision:
+            return repo
+    return None
+
+
+def _resolve_installed_changeset(tool_id: str, changeset_revision: str, ts: ToolShedInstance) -> str | None:
+    """Return the changeset revision the Tool Shed installs for a pinned ``changeset_revision``.
+
+    When a repository gets a new commit that leaves its tool versions unchanged,
+    the Tool Shed moves the existing metadata record forward to that commit, and
+    the older hash is no longer listed as installable. Galaxy still installs
+    such a pin: it asks the Tool Shed for ``get_repository_revision_install_info``,
+    which maps the hash to the next installable revision. Ask the same question
+    here so the lint agrees with what Galaxy installs.
+
+    Returns ``None`` for a hash the Tool Shed can't resolve: it answers those with
+    empty revision metadata, so an exception means the request itself failed.
+    """
+    *_, owner, name, _tool_id, _version = tool_id.split("/")
+    install_info = ts.repositories.get_repository_revision_install_info(name, owner, changeset_revision)
+    return install_info[1].get("changeset_revision")
+
+
+def _assert_tool_id_in_changeset(
+    tool_id: str, changeset_revision: str, repos: dict[str, Any], ts: ToolShedInstance
+) -> str | None:
     """Check that the pinned ``changeset_revision`` actually provides ``tool_id``.
 
     When a native ``.ga`` workflow references a tool it also pins a
-    ``tool_shed_repository`` changeset revision, and that is the exact revision
-    Galaxy installs when bootstrapping the workflow's tests. If the pinned
+    ``tool_shed_repository`` changeset revision, and Galaxy installs that
+    revision (or, if it is no longer installable, the revision the Tool Shed
+    resolves it to) when bootstrapping the workflow's tests. If the installed
     revision does not provide the referenced tool version the tool is never
     installed and the workflow fails to run, so verify the two agree.
     """
-    matching_revision = None
-    for repo in repos.values():
-        if not isinstance(repo, dict):
-            continue
-        if repo.get("changeset_revision") == changeset_revision:
-            matching_revision = repo
-            break
+    matching_revision = _find_revision(repos, changeset_revision)
+    if matching_revision is None:
+        try:
+            resolved_revision = _resolve_installed_changeset(tool_id, changeset_revision, ts)
+        except Exception as e:
+            return (
+                f"The ToolShed returned an error when resolving changeset_revision {changeset_revision} "
+                f"of {tool_id}: {e}"
+            )
+        matching_revision = _find_revision(repos, resolved_revision) if resolved_revision else None
 
     if matching_revision is None:
         return (
