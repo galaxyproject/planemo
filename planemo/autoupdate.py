@@ -1,5 +1,7 @@
 """Autoupdate older conda dependencies in the requirements section."""
 
+from __future__ import annotations
+
 import collections
 import itertools
 import re
@@ -14,6 +16,8 @@ from xml.etree.ElementTree import (
     Element,
     ElementTree,
 )
+from xml.parsers import expat
+from xml.sax.saxutils import escape
 
 import requests
 import yaml
@@ -77,32 +81,21 @@ def find_macros(xml_tree: "ElementTree[Element[str]]") -> list[Any]:
 
 def get_requirements(
     xml_tree: "ElementTree[Element[str]]",
-) -> tuple[dict[str, dict[str, str | None]], str | None]:
-    """
-    Get requirements from the XML tree
-    """
-    requirements = {}
+) -> tuple[dict[str, list[Element[str]]], str | None]:
+    """Group all requirement elements by package name."""
+    requirements: DefaultDict[str, list[Element[str]]] = collections.defaultdict(list)
     main_req = None
     for requirement in xml_tree.iter("requirement"):
-        if requirement.attrib.get("version") == "@TOOL_VERSION@":
+        if requirement.get("version") == "@TOOL_VERSION@":
             main_req = requirement.text
         else:
             assert requirement.text
-            requirements[requirement.text] = {
-                "tag": ET.tostring(requirement, encoding="unicode").strip(),
-                "text": requirement.attrib.get("version"),
-            }
-    return requirements, main_req
+            requirements[requirement.text].append(requirement)
+    return dict(requirements), main_req
 
 
-def get_tokens(xml_tree: "ElementTree[Element[str]]") -> dict[str, dict[str, str | None]]:
-    """
-    Get tokens from the XML tree
-    """
-    tokens = {}
-    for token in xml_tree.iter("token"):
-        tokens[token.attrib["name"]] = {"tag": ET.tostring(token, encoding="unicode").strip(), "text": token.text}
-    return tokens
+def get_tokens(xml_tree: "ElementTree[Element[str]]") -> dict[str, Element[str]]:
+    return {token.attrib["name"]: token for token in xml_tree.iter("token")}
 
 
 def check_conda(package_name: str, ctx: "PlanemoCliContext", **kwds) -> str:
@@ -128,45 +121,72 @@ def check_conda(package_name: str, ctx: "PlanemoCliContext", **kwds) -> str:
 def update_xml(
     tool_path: str,
     xml_tree: "ElementTree[Element[str]]",
-    tags_to_update: list[dict[str, str]],
+    updates: dict[Element[str], str],
     wrapper_version_token: int | str | None,
     is_macro: bool = False,
 ) -> None:
-    """
-    Write modified XML to tool_path
-    """
+    """Edit version values in place without reserializing the surrounding XML."""
+    if wrapper_version_token == 0 and not is_macro:
+        updates[xml_tree.getroot()] = "@TOOL_VERSION@+galaxy0"
+    if not updates:
+        return
 
-    def update_token(xml_text, tag, token_value):
-        new_tag = f">{token_value}<".join(re.split(">.*<", tag))
-        return re.sub(tag, new_tag, xml_text)
+    with open(tool_path, "rb") as source_file:
+        source = source_file.read()
 
-    def update_requirement(xml_text, tag, requirement_value):
-        new_tag = f'version="{requirement_value}"'.join(re.split('version=".*"', tag))
-        return re.sub(tag, new_tag, xml_text)
+    # Expat reports byte offsets, and emits start events in ElementTree iteration order.
+    parser = expat.ParserCreate()
+    elements = iter(xml_tree.iter())
+    edits: list[tuple[int, int, bytes]] = []
+    token_value: tuple[int, bytes] | None = None
+    attribute = re.compile(rb"""\s+([^\s=/>]+)\s*=\s*(["'])(.*?)\2""", re.DOTALL)
 
-    with open(tool_path, "r+", newline="") as f:
-        xml_text = f.read()
-        for tag_to_update in tags_to_update:
-            if tag_to_update["type"] == "token":
-                xml_text = update_token(xml_text, tag_to_update["tag"], tag_to_update["value"])
-            if tag_to_update["type"] == "requirement":
-                xml_text = update_requirement(xml_text, tag_to_update["tag"], tag_to_update["value"])
-        if wrapper_version_token == 0 and not is_macro:
-            # i.e. @VERSION_SUFFIX@ not specified so update the version directly in the tool tag
-            tool_tag = re.sub(
-                'version="@TOOL_VERSION@.*?"',
-                'version="@TOOL_VERSION@+galaxy0"',
-                re.findall('<tool .*version="@TOOL_VERSION@.*">', xml_text)[0],
-            )
-            xml_text = re.sub('<tool .*version="@TOOL_VERSION@.*">', tool_tag, xml_text)
-        f.seek(0)
-        f.truncate()
-        f.write(xml_text)
+    def start(name, _attrs):
+        nonlocal token_value
+        element = next(elements)
+        if element not in updates:
+            return
+        value = escape(updates[element], {'"': "&quot;", "'": "&apos;"}).encode("utf-8")
+        opening = b"<" + name.encode("utf-8")
+        pos = parser.CurrentByteIndex
+        if not source.startswith(opening, pos):
+            raise ValueError(f"Cannot locate the {name} tag to update in {tool_path}")
+        pos += len(opening)
+        while match := attribute.match(source, pos):
+            if name != "token" and match[1] == b"version":
+                edits.append((*match.span(3), value))
+                return
+            pos = match.end()
+        if name == "token":
+            end = source.index(b">", pos)
+            if source[end - 1 : end] == b"/":
+                edits.append((end - 1, end + 1, b">" + value + b"</token>"))
+            else:
+                token_value = (end + 1, value)
+
+    def end(name):
+        nonlocal token_value
+        if name == "token" and token_value is not None:
+            start_pos, value = token_value
+            edits.append((start_pos, parser.CurrentByteIndex, value))
+            token_value = None
+
+    parser.StartElementHandler = start
+    parser.EndElementHandler = end
+    parser.Parse(source, True)
+    if edits:
+        with open(tool_path, "wb") as handle:
+            pos = 0
+            for begin, end_pos, value in edits:
+                handle.write(source[pos:begin])
+                handle.write(value)
+                pos = end_pos
+            handle.write(source[pos:])
 
 
 def create_requirement_dict(
     xml_files: dict[str, "ElementTree[Element[str]]"], skip_reqs: list[str]
-) -> tuple[dict[str, dict[str, dict[str, str | None]]], tuple[str, str] | None]:
+) -> tuple[dict[str, dict[str, list[Element[str]]]], tuple[str, str] | None]:
     """
     Create dict with requirements and find main requirement
     """
@@ -186,23 +206,22 @@ def create_requirement_dict(
 
 def create_token_dict(
     ctx: "PlanemoCliContext", xml_files: dict[str, "ElementTree[Element[str]]"], main_req: tuple[str, str], **kwds
-) -> tuple[dict[str, dict[str, dict[str, str | None]]], DefaultDict[str, list[dict[str, str]]], str | None, str | None]:
+) -> tuple[dict[str, dict[str, Element[str]]], DefaultDict[str, dict[Element[str], str]], str | None, str | None]:
     """
     Create dict with relevant tokens and check conda requirements for main
     """
-    tokens: dict[str, dict[str, dict[str, str | None]]] = {}
+    tokens: dict[str, dict[str, Element[str]]] = {}
     current_main_req, updated_main_req = None, None
-    xml_to_update = collections.defaultdict(list)
+    xml_to_update: DefaultDict[str, dict[Element[str], str]] = collections.defaultdict(dict)
     for k, v in xml_files.items():
         tokens[k] = get_tokens(v)
         # check if it is @TOOL_VERSION@ and if so do check_conda
         if "@TOOL_VERSION@" in tokens[k]:
-            current_main_req = tokens[k]["@TOOL_VERSION@"]["text"]
+            token = tokens[k]["@TOOL_VERSION@"]
+            current_main_req = token.text
             updated_main_req = check_conda(main_req[0], ctx, **kwds)
             if current_main_req:
-                tag = tokens[k]["@TOOL_VERSION@"]["tag"]
-                assert tag is not None
-                xml_to_update[k].append({"type": "token", "tag": tag, "value": updated_main_req})
+                xml_to_update[k][token] = updated_main_req
 
     return tokens, xml_to_update, current_main_req, updated_main_req
 
@@ -211,9 +230,9 @@ def perform_required_update(
     ctx: "PlanemoCliContext",
     xml_files: dict[str, "ElementTree[Element[str]]"],
     tool_path: str,
-    requirements: dict[str, dict[str, dict[str, str | None]]],
-    tokens: dict[str, dict[str, dict[str, str | None]]],
-    xml_to_update: DefaultDict[str, list[dict[str, str]]],
+    requirements: dict[str, dict[str, list[Element[str]]]],
+    tokens: dict[str, dict[str, Element[str]]],
+    xml_to_update: DefaultDict[str, dict[Element[str], str]],
     wrapper_version_token: int | str | None,
     **kwds,
 ) -> set[str]:
@@ -221,22 +240,18 @@ def perform_required_update(
     Carry out the update, if requirements are out-of-date
     """
     # check all requirements
-    for k, v in requirements.items():
-        for req in v:
-            req_check = check_conda(req, ctx, **kwds)
-            # print(req_check, v[req]['text'])
-            if req_check != v[req]["text"]:
-                tag = v[req]["tag"]
-                assert tag is not None
-                xml_to_update[k].append({"type": "requirement", "tag": tag, "value": req_check})
+    for filename, file_requirements in requirements.items():
+        for name, occurrences in file_requirements.items():
+            version = check_conda(name, ctx, **kwds)
+            for requirement in occurrences:
+                if requirement.get("version") != version:
+                    xml_to_update[filename][requirement] = version
 
     # check all tokens, if wrapper_version_token exists
     if wrapper_version_token:
-        for k, v in tokens.items():
-            if isinstance(wrapper_version_token, str) and wrapper_version_token in v:
-                tag = v[wrapper_version_token]["tag"]
-                assert tag is not None
-                xml_to_update[k].append({"type": "token", "tag": tag, "value": "0"})
+        for filename, file_tokens in tokens.items():
+            if isinstance(wrapper_version_token, str) and wrapper_version_token in file_tokens:
+                xml_to_update[filename][file_tokens[wrapper_version_token]] = "0"
 
     # finally, update each file separately
     for k, et in xml_files.items():

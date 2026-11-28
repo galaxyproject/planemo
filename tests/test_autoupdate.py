@@ -142,3 +142,35 @@ def test_updated_tools_from_gxformat2_original():
     assert autoupdate.updated_tools(original, _wf("2.2.8+galaxy1")) == {
         COREOGRAPH: {"current": f"{COREOGRAPH}/2.2.8+galaxy0", "updated": f"{COREOGRAPH}/2.2.8+galaxy1"}
     }
+
+
+def test_autoupdate_preserves_xml_and_updates_repeated_requirements(tmp_path, monkeypatch):
+    tool = tmp_path / "tool.xml"
+    macros = tmp_path / "macros.xml"
+    tool.write_text(
+        '<tool version="@TOOL_VERSION@"><macros><import>macros.xml</import></macros>'
+        '<requirements><requirement version="@TOOL_VERSION@">main</requirement></requirements></tool>'
+    )
+    text = (
+        "<macros>\r\n"
+        '  <token name="@TOOL_VERSION@">1.0+abc</token>\r\n'
+        '  <!-- <requirement type="package" version="1.0">other</requirement> -->\r\n'
+        '  <xml name="one"><requirement type="package" version="1.0">other</requirement></xml>\r\n'
+        """  <xml name="two"><requirement version = '1.0+abc' note="keep > this">other</requirement></xml>\r\n"""
+        '  <xml name="three"><requirement version="3.0" type="package">other</requirement></xml>\r\n'
+        "</macros>\r\n"
+    )
+    macros.write_bytes(text.encode())
+    original_tool = tool.read_bytes()
+    monkeypatch.setattr(autoupdate, "check_conda", lambda name, ctx, **kwds: {"main": "2.0", "other": "3.0"}[name])
+    autoupdate.autoupdate_tool(SimpleNamespace(), str(tool), set())
+    expected = (
+        text.replace(">1.0+abc</token>", ">2.0</token>")
+        .replace(
+            '<xml name="one"><requirement type="package" version="1.0"',
+            '<xml name="one"><requirement type="package" version="3.0"',
+        )
+        .replace("version = '1.0+abc'", "version = '3.0'")
+    )
+    assert macros.read_bytes() == expected.encode()
+    assert tool.read_bytes() == original_tool
