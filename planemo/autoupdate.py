@@ -149,7 +149,7 @@ def update_xml(
         value = escape(updates[element], {'"': "&quot;", "'": "&apos;"}).encode("utf-8")
         opening = b"<" + name.encode("utf-8")
         pos = parser.CurrentByteIndex
-        if not source.startswith(opening, pos):
+        if element.tag != name or not source.startswith(opening, pos):
             raise ValueError(f"Cannot locate the {name} tag to update in {tool_path}")
         pos += len(opening)
         while match := attribute.match(source, pos):

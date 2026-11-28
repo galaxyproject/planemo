@@ -148,12 +148,13 @@ def test_autoupdate_preserves_xml_and_updates_repeated_requirements(tmp_path, mo
     tool = tmp_path / "tool.xml"
     macros = tmp_path / "macros.xml"
     tool.write_text(
-        '<tool version="@TOOL_VERSION@"><macros><import>macros.xml</import></macros>'
+        '<tool version="@TOOL_VERSION@+galaxy@VERSION_SUFFIX@"><macros><import>macros.xml</import></macros>'
         '<requirements><requirement version="@TOOL_VERSION@">main</requirement></requirements></tool>'
     )
     text = (
         "<macros>\r\n"
         '  <token name="@TOOL_VERSION@">1.0+abc</token>\r\n'
+        '  <token name="@VERSION_SUFFIX@">7</token>\r\n'
         '  <!-- <requirement type="package" version="1.0">other</requirement> -->\r\n'
         '  <xml name="one"><requirement type="package" version="1.0">other</requirement></xml>\r\n'
         """  <xml name="two"><requirement version = '1.0+abc' note="keep > this">other</requirement></xml>\r\n"""
@@ -166,6 +167,7 @@ def test_autoupdate_preserves_xml_and_updates_repeated_requirements(tmp_path, mo
     autoupdate.autoupdate_tool(SimpleNamespace(), str(tool), set())
     expected = (
         text.replace(">1.0+abc</token>", ">2.0</token>")
+        .replace(">7</token>", ">0</token>")
         .replace(
             '<xml name="one"><requirement type="package" version="1.0"',
             '<xml name="one"><requirement type="package" version="3.0"',
