@@ -4,10 +4,8 @@ import time
 from io import StringIO
 from typing import (
     Any,
-    Dict,
-    List,
-    Optional,
 )
+from uuid import uuid4
 
 from bioblend.galaxy import GalaxyInstance
 from requests.exceptions import RequestException
@@ -15,11 +13,22 @@ from requests.exceptions import RequestException
 DEFAULT_ADMIN_API_KEY = "test_key"
 
 
-def get_dict_from_workflow(gi: GalaxyInstance, workflow_id: str, instance: bool = False):
-    return gi.workflows._get(f"{workflow_id}/download", params={"instance": instance})
+def get_dict_from_workflow(
+    gi: GalaxyInstance,
+    workflow_id: str,
+    instance: bool = False,
+    style: str | None = None,
+    history_id: str | None = None,
+):
+    params: dict[str, Any] = {"instance": instance}
+    if style is not None:
+        params["style"] = style
+    if history_id is not None:
+        params["history_id"] = history_id
+    return gi.workflows._get(f"{workflow_id}/download", params=params)
 
 
-def gi(port: Optional[int] = None, url: Optional[str] = None, key: Optional[str] = None) -> GalaxyInstance:
+def gi(port: int | None = None, url: str | None = None, key: str | None = None) -> GalaxyInstance:
     """Return a bioblend ``GalaxyInstance`` for Galaxy on this port."""
     if key is None:
         key = DEFAULT_ADMIN_API_KEY
@@ -78,6 +87,29 @@ def user_api_key(admin_gi):
     return users.create_user_apikey(user_id)
 
 
+def ensure_user_tool_execute(admin_gi: GalaxyInstance, user_gi: GalaxyInstance) -> None:
+    """Authorize a managed test user to import and run embedded user tools."""
+    user_id = user_gi.users.get_current_user()["id"]
+    roles = admin_gi.users._get(id=f"{user_id}/roles")
+    role_ids = {role["id"] for role in roles if role["type"] == "user_tool_execute"}
+    # Older Galaxy user-role responses include deleted roles, which cannot authorize execution.
+    if role_ids and any(role["id"] in role_ids for role in admin_gi.roles.get_roles()):
+        return
+    # BioBlend's create_role does not expose Galaxy's role_type parameter.
+    role = admin_gi.roles._post(
+        {
+            "name": f"planemo-user-tools-{uuid4()}",
+            "description": "Run embedded user tools in Planemo-managed workflows",
+            "role_type": "user_tool_execute",
+            "user_ids": [user_id],
+        }
+    )
+    if role.get("type") != "user_tool_execute":
+        raise RuntimeError(
+            "Embedded GalaxyUserTool workflows require a Galaxy version supporting user_tool_execute roles."
+        )
+
+
 def summarize_history(ctx, gi, history_id):
     """Summarize a history with print() based on similar code in Galaxy for populators."""
     if not ctx.verbose:
@@ -123,8 +155,8 @@ def summarize_history(ctx, gi, history_id):
 
 def get_invocations(
     gi: GalaxyInstance,
-    workflow_id: Optional[str],
-    user_id: Optional[str] = None,
+    workflow_id: str | None,
+    user_id: str | None = None,
     max_items: int = 100,
     items_per_request: int = 20,
     offset_items: int = 0,
@@ -134,7 +166,7 @@ def get_invocations(
     if items_per_request <= 0:
         raise ValueError("items_per_request must be positive")
 
-    invocations: List[Dict[str, Any]] = []
+    invocations: list[dict[str, Any]] = []
     while len(invocations) < max_items:
         limit = min(items_per_request, max_items - len(invocations))
         items = gi.invocations.get_invocations(

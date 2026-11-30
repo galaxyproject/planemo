@@ -17,6 +17,7 @@ from planemo.lint import (
     handle_lint_complete,
     lint_urls,
     lint_xsd,
+    LintFailed,
     setup_lint,
 )
 from planemo.shed import (
@@ -61,6 +62,22 @@ SHED_METADATA = [
     "categories",
 ]
 
+# Top-level .shed.yml keys Planemo reads. ``maintainers`` is not read by
+# Planemo but is a common convention in tools-iuc and galaxytools.
+SHED_YAML_KEYS = {
+    "name",
+    "owner",
+    "type",
+    "include",
+    "exclude",
+    "ignore",
+    "repositories",
+    "auto_tool_repositories",
+    "suite",
+    "maintainers",
+    *SHED_METADATA,
+}
+
 REPOSITORY_LINTER_NAMES = [
     "expansion",
     "expected_files",
@@ -74,6 +91,7 @@ REPOSITORY_LINTER_NAMES = [
     "version_bumped",
     "shed_remote_repository_url",
     "shed_metadata",
+    "tool_data_tables",
 ]
 
 
@@ -83,11 +101,19 @@ def lint_repository(ctx: "PlanemoCliContext", realized_repository: "RealizedRepo
     See :mod:`planemo.shed` for details on constructing a realized
     repository data structure.
     """
-    failed = False
     path = realized_repository.real_path
     info("Linting repository %s" % path)
     lint_args = build_tool_lint_args(ctx, extra_linter_names=REPOSITORY_LINTER_NAMES, **kwds)
     lint_args, lint_ctx = setup_lint(ctx, lint_args=lint_args, **kwds)
+    try:
+        failed = _lint_repository(ctx, realized_repository, lint_ctx, lint_args, **kwds)
+    except LintFailed:
+        failed = True
+    return handle_lint_complete(lint_ctx, lint_args, failed=failed)
+
+
+def _lint_repository(ctx, realized_repository, lint_ctx, lint_args, **kwds):
+    failed = False
     lint_ctx.lint(
         "lint_expansion",
         lint_expansion,
@@ -128,6 +154,11 @@ def lint_repository(ctx: "PlanemoCliContext", realized_repository: "RealizedRepo
         lint_readme,
         realized_repository,
     )
+    lint_ctx.lint(
+        "lint_tool_data_tables",
+        lint_tool_data_tables,
+        realized_repository,
+    )
     if kwds["urls"]:
         lint_ctx.lint(
             "lint_urls",
@@ -137,6 +168,8 @@ def lint_repository(ctx: "PlanemoCliContext", realized_repository: "RealizedRepo
     if kwds["tools"]:
         tools_failed = lint_repository_tools(ctx, realized_repository, lint_ctx, lint_args)
         failed = failed or tools_failed
+        if failed and kwds.get("fail_fast", False):
+            raise LintFailed()
 
     lint_ctx.lint("lint_version_bumped", lint_shed_version, realized_repository)
     lint_ctx.lint("lint_shed_remote_repository_url", lint_shed_remote_repository_url, realized_repository)
@@ -147,7 +180,7 @@ def lint_repository(ctx: "PlanemoCliContext", realized_repository: "RealizedRepo
             lint_shed_metadata,
             realized_repository,
         )
-    return handle_lint_complete(lint_ctx, lint_args, failed=failed)
+    return failed
 
 
 def lint_repository_tools(ctx: "PlanemoCliContext", realized_repository: "RealizedRepository", lint_ctx, lint_args):
@@ -371,6 +404,166 @@ def lint_tool_dependencies_actions(realized_repository: "RealizedRepository", li
         return
 
 
+def lint_tool_data_tables(realized_repository: "RealizedRepository", lint_ctx):
+    """Check that .loc files used by the repository's data tables are well formed.
+
+    Galaxy splits each line of a .loc file at the table's separator (TAB by
+    default). A line with fewer fields than the table's columns is skipped
+    by Galaxy with only a log warning, and a line with more fields (often a
+    double TAB used for alignment) loads with empty or shifted values. Both
+    are reported as errors. Empty fields after all columns (a trailing TAB)
+    are ignored by Galaxy and only give a warning.
+    """
+    if not realized_repository.first_in_directory:
+        # All repositories built from one .shed.yml share these files, so
+        # check them only once.
+        return
+    path = realized_repository.real_path
+    repository_files = _data_table_files_by_name(path)
+    # Like the Tool Shed (and planemo test, for the .test file in test-data/),
+    # use table configs from anywhere in the repository.
+    table_configs = repository_files.get(TOOL_DATA_TABLE_CONF_SAMPLE, []) + repository_files.get(
+        TOOL_DATA_TABLE_CONF_TEST, []
+    )
+    if not table_configs:
+        lint_ctx.info(f"No {TOOL_DATA_TABLE_CONF_SAMPLE} or .test file found, skipping.")
+        return
+    checked = set()
+    for table_config in table_configs:
+        config_name = os.path.relpath(table_config, path)
+        try:
+            root = ET.parse(table_config).getroot()
+        except ET.ParseError as e:
+            lint_ctx.error(f"Failed to parse {config_name} [{unicodify(e)}]")
+            continue
+        for table in root.iter("table"):
+            if table.get("type", "tabular") != "tabular":
+                continue
+            name = table.get("name")
+            num_columns = _data_table_num_columns(table)
+            if num_columns is None:
+                lint_ctx.warn(f"Data table '{name}' in {config_name} does not define any columns.")
+                continue
+            separator = table.get("separator", "\t")
+            comment_char = table.get("comment_char", "#")
+            for file_el in table.iter("file"):
+                file_path = file_el.get("path")
+                if not file_path:
+                    continue
+                loc_paths = _loc_file_candidates(path, table_config, file_path, repository_files)
+                if not loc_paths:
+                    lint_ctx.info(f"No .loc file for {file_path} (data table '{name}' in {config_name}) found.")
+                for loc_path in loc_paths:
+                    key = (loc_path, name)
+                    if key in checked:
+                        continue
+                    checked.add(key)
+                    _lint_loc_file(loc_path, path, name, num_columns, separator, comment_char, lint_ctx)
+
+
+def _data_table_num_columns(table):
+    # Counted like Galaxy's TabularToolDataTable.parse_column_spec, where an
+    # empty name in <columns> still takes up a column.
+    columns = table.find("columns")
+    if columns is not None and columns.text and columns.text.strip():
+        return len(columns.text.split(","))
+    indexes = [int(c.get("index")) for c in table.findall("column") if (c.get("index") or "").isdigit()]
+    if indexes:
+        return max(indexes) + 1
+    return None
+
+
+TOOL_DATA_TABLE_CONF_SAMPLE = "tool_data_table_conf.xml.sample"
+TOOL_DATA_TABLE_CONF_TEST = "tool_data_table_conf.xml.test"
+
+
+def _data_table_files_by_name(repo_path):
+    """Map each ``*.sample`` and ``tool_data_table_conf.xml.test`` file name in the repository to its paths.
+
+    Galaxy installs ``.loc.sample`` files and ``tool_data_table_conf.xml.sample``
+    from anywhere in a repository and matches them by file name, not only
+    from ``tool-data/`` or the repository root.
+    """
+    found: dict[str, list[str]] = {}
+    for root, dirs, files in os.walk(repo_path):
+        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+        for file_name in sorted(files):
+            if file_name.endswith(".sample") or file_name == TOOL_DATA_TABLE_CONF_TEST:
+                found.setdefault(file_name, []).append(os.path.join(root, file_name))
+    return found
+
+
+def _loc_file_candidates(repo_path, table_config, file_path, repository_files):
+    """Return the .loc files in the repository that a data table <file path> refers to."""
+    if "${__HERE__}" in file_path:
+        # Galaxy expands ${__HERE__} to the directory of the table config.
+        candidates = [file_path.replace("${__HERE__}", os.path.dirname(table_config))]
+    else:
+        # Paths like tool-data/foo.loc are relative to Galaxy's tool data
+        # directory; the repository ships foo.loc.sample, usually in tool-data/.
+        loc_name = os.path.basename(file_path)
+        candidates = [os.path.join(repo_path, "tool-data", loc_name)] + repository_files.get(loc_name + ".sample", [])
+    return [os.path.normpath(c) for c in candidates if os.path.isfile(c)]
+
+
+def _lint_loc_file(loc_path, repo_path, table_name, num_columns, separator, comment_char, lint_ctx):
+    rel_path = os.path.relpath(loc_path, repo_path)
+    separator_name = "TAB" if separator == "\t" else repr(separator)
+    valid = True
+    with open(loc_path, errors="replace") as fh:
+        for line_number, line in enumerate(fh, start=1):
+            if line.lstrip().startswith(comment_char):
+                continue
+            line = line.rstrip("\n\r")
+            if not line:
+                continue
+            fields = line.split(separator)
+            if len(fields) == num_columns:
+                continue
+            valid = False
+            message = (
+                f"{rel_path} line {line_number} has {len(fields)} {separator_name}-separated field(s), "
+                f"data table '{table_name}' has {num_columns} column(s)"
+            )
+            if len(fields) < num_columns:
+                hint = ""
+                wrong_separator = _guess_wrong_separator(line, separator, num_columns)
+                if wrong_separator:
+                    hint = f" (are fields separated by {wrong_separator} instead of {separator_name}s?)"
+                lint_ctx.error(f"{message}; Galaxy will skip this line{hint}.")
+            elif all(fields[:num_columns]) and not any(fields[num_columns:]):
+                lint_ctx.warn(f"{message}; the extra fields at the end are empty (trailing {separator_name}?).")
+            else:
+                lint_ctx.error(
+                    f"{message}; extra fields (e.g. repeated {separator_name}s) give empty or shifted values."
+                )
+    if valid:
+        lint_ctx.info(f"{rel_path} matches the {num_columns} column(s) of data table '{table_name}'.")
+
+
+WRONG_SEPARATORS = [
+    ("\t", "TABs"),
+    (",", "commas"),
+    (";", "semicolons"),
+    ("|", "pipes"),
+    (None, "spaces"),  # any run of whitespace
+]
+
+
+def _guess_wrong_separator(line, separator, num_columns):
+    """Name a separator that would split ``line`` into enough fields, if any.
+
+    A line that already uses the table's separator is just missing a field,
+    so no other separator is suggested for it.
+    """
+    if separator in line:
+        return None
+    for candidate, name in WRONG_SEPARATORS:
+        if candidate != separator and len(line.split(candidate)) >= num_columns:
+            return name
+    return None
+
+
 def lint_expected_files(realized_repository: "RealizedRepository", lint_ctx):
     if realized_repository.is_package:
         if not os.path.exists(realized_repository.tool_dependencies_path):
@@ -398,12 +591,30 @@ def lint_shed_yaml(realized_repository: "RealizedRepository", lint_ctx):
         return
     try:
         with open(shed_yaml) as fh:
-            yaml.safe_load(fh)
+            raw_config = yaml.safe_load(fh)
     except Exception as e:
         lint_ctx.error("Failed to parse .shed.yml file [%s]" % unicodify(e))
         return
     lint_ctx.info(".shed.yml found and appears to be valid YAML.")
+    if isinstance(raw_config, dict) and realized_repository.first_in_directory:
+        _lint_raw_shed_yaml(lint_ctx, raw_config)
     _lint_shed_contents(lint_ctx, realized_repository)
+
+
+def _lint_raw_shed_yaml(lint_ctx, raw_config):
+    # Checked before expansion: realized_repository.config already has a name
+    # filled in from the directory, so a missing one can only be seen here.
+    # Same truthiness as _expand_raw_config: ``repositories:`` left empty or
+    # ``auto_tool_repositories: false`` still means one repository named
+    # after the directory.
+    single_repository = not any(raw_config.get(key) for key in ("repositories", "auto_tool_repositories", "suite"))
+    if single_repository and not raw_config.get("name"):
+        lint_ctx.warn(
+            ".shed.yml has no 'name'. Planemo uses the directory name, but other tools reading .shed.yml may not."
+        )
+    unknown_keys = sorted(str(key) for key in raw_config if key not in SHED_YAML_KEYS)
+    if unknown_keys:
+        lint_ctx.warn("Planemo ignores unknown keys in .shed.yml: %s." % ", ".join(unknown_keys))
 
 
 def _lint_shed_contents(lint_ctx, realized_repository: "RealizedRepository"):

@@ -5,6 +5,7 @@ import os
 
 from .test_utils import (
     CliTestCase,
+    skip_if_toolshed_down,
     TEST_DATA_DIR,
 )
 
@@ -32,6 +33,44 @@ class CmdWorkflowLintTestCase(CliTestCase):
         repo = _wf_repo("from_format2/0_basic_format2")
         lint_cmd = ["workflow_lint", "--fail_level", "error", repo]
         self._check_exit_code(lint_cmd, exit_code=0)
+
+        # ... unless the IWC profile makes missing tests an error
+        lint_cmd = [
+            "workflow_lint",
+            "--iwc",
+            "--skip",
+            "best_practices,required_files,dockstore_best_practices,release",
+            "--fail_level",
+            "error",
+            repo,
+        ]
+        result = self._runner.invoke(self._cli.planemo, lint_cmd)
+        assert result.exit_code == 1
+        assert (
+            "ERROR: Workflow missing test cases. No test file found, expected 0_basic_format2-tests.yml "
+            "next to the workflow." in result.output
+        )
+
+    def test_missing_test_cases_message(self):
+        with self._isolate_with_test_data("wf_repos/from_format2/0_basic_format2") as f:
+            os.rename(os.path.join(f, "0_basic_format2.yml"), os.path.join(f, "example.gxwf.yml"))
+            # Only the last extension is replaced, so this file is not discovered.
+            with open(os.path.join(f, "example-tests.yml"), "w") as fh:
+                fh.write("[]\n")
+            lint_cmd = ["workflow_lint", "--skip", "best_practices", f]
+            result = self._runner.invoke(self._cli.planemo, lint_cmd)
+            assert (
+                "WARNING: Workflow missing test cases. No test file found, expected example.gxwf-tests.yml "
+                "next to the workflow." in result.output
+            )
+
+            with open(os.path.join(f, "example.gxwf-tests.yml"), "w") as fh:
+                fh.write("[]\n")
+            result = self._runner.invoke(self._cli.planemo, lint_cmd)
+            assert (
+                "WARNING: Workflow missing test cases. Test file example.gxwf-tests.yml defines no tests."
+                in result.output
+            )
 
     def test_workflow_test_linting(self):
         repo = _wf_repo("basic_format2_ok")
@@ -195,7 +234,8 @@ class CmdWorkflowLintTestCase(CliTestCase):
         result = self._runner.invoke(self._cli.planemo, lint_cmd)
 
         warnings = [
-            'Creator identifier "0000-0002-1825-0097" should be a fully qualified URI, for example "https://orcid.org/0000-0002-1825-0097".',
+            # gxformat2 0.30.0 changed the rest of this message
+            'Creator identifier "0000-0002-1825-0097" should be a fully qualified URI',
         ]
 
         for warning in warnings:
@@ -215,6 +255,7 @@ class CmdWorkflowLintTestCase(CliTestCase):
         lint_cmd = ["workflow_lint", workflow_path, "--fail_level", "error"]
         self._check_exit_code(lint_cmd, exit_code=0)
 
+    @skip_if_toolshed_down
     def test_tool_id_linting_wrong_version(self):
         workflow_path = "/".join(
             (TEST_DATA_DIR, "wf_repos", "autoupdate_tests", "workflow_with_unexisting_version_of_tool.ga")
@@ -226,12 +267,14 @@ class CmdWorkflowLintTestCase(CliTestCase):
             in result.output
         )
 
+    @skip_if_toolshed_down
     def test_tool_id_linting_wrong_tool(self):
         workflow_path = "/".join((TEST_DATA_DIR, "wf_repos", "autoupdate_tests", "workflow_with_unexisting_tool.ga"))
         lint_cmd = ["workflow_lint", workflow_path]
         result = self._runner.invoke(self._cli.planemo, lint_cmd)
         assert "ERROR: The ToolShed returned an error when searching" in result.output
 
+    @skip_if_toolshed_down
     def test_tool_id_linting_mismatched_changeset(self):
         # tp_easyjoin_tool/1.1.0 is a valid tool version, but the pinned
         # changeset_revision (288462ec2630) only provides version 1.0.0.
@@ -245,6 +288,7 @@ class CmdWorkflowLintTestCase(CliTestCase):
             "is not provided by the pinned changeset_revision 288462ec2630" in result.output
         )
 
+    @skip_if_toolshed_down
     def test_tool_id_linting_matching_changeset(self):
         # tp_easyjoin_tool/1.1.0 is provided by changeset_revision 20344ce0c811.
         workflow_path = "/".join((TEST_DATA_DIR, "wf_repos", "autoupdate_tests", "workflow_with_matching_changeset.ga"))
@@ -307,6 +351,7 @@ class CmdWorkflowLintTestCase(CliTestCase):
         result = self._runner.invoke(self._cli.planemo, lint_cmd)
         assert "ERROR: Invalid assertion in tests: assert_has_line missing a required argument: 'line'" in result.output
 
+    @skip_if_toolshed_down
     def test_workflow_linting_iwc(self):
         # Check the output of workflow_lint --iwc on a basic workflow with .dockstore
         for repo in [
@@ -363,6 +408,37 @@ class CmdWorkflowLintTestCase(CliTestCase):
             lint_cmd = ["workflow_lint", "--skip", "tests,tool_ids,best_practices", workflow_path]
             result = self._check_exit_code(lint_cmd, exit_code=0)
             assert "Schema validation" not in result.output
+
+    def test_iwc_changelog_heading_requires_iso_date(self):
+        lint_cmd = ["workflow_lint", "--iwc", "--skip", "required_files", "."]
+        error_message = "The newest CHANGELOG heading must match '## [version] - YYYY-MM-DD' with a valid date"
+
+        with self._isolate():
+            for heading in (
+                "## [1.5]",
+                "## [1.5] 2026-07-06",
+                "## [1.5] - not a date",
+                "## [1.5] - 2026-02-30",
+                "## [1.5] \u2013 2026-07-06",
+            ):
+                with open("CHANGELOG.md", "w") as changelog:
+                    changelog.write(f"# Changelog\n\n{heading}\n")
+
+                result = self._runner.invoke(self._cli.planemo, lint_cmd)
+                assert result.exit_code == 1
+                assert error_message in result.output
+                assert f"found {heading!r}." in result.output
+
+            with open("CHANGELOG.md", "w") as changelog:
+                changelog.write("# Changelog\n\n## [1.5] - 2026-07-06 \n")
+
+            # Trailing whitespace is invisible in most editors, so it is not an error.
+            self._check_exit_code(lint_cmd, exit_code=0)
+
+            with open("CHANGELOG.md", "w") as changelog:
+                changelog.write("# Changelog\n\n## [1.5] - not a date\n")
+
+            self._check_exit_code(["workflow_lint", "."], exit_code=0)
 
 
 def _wf_repo(rel_path):

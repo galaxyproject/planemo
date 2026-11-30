@@ -762,13 +762,22 @@ def find_raw_repositories(ctx, paths, **kwds):
     return raw_repo_objects
 
 
-def for_each_repository(ctx, function, paths, **kwds):
+def for_each_repository(ctx, function, paths, stop_on_failure=False, **kwds):
+    """Apply ``function`` to each repository found on ``paths``.
+
+    ``stop_on_failure`` is opt-in because a non-zero return code does not mean
+    failure for every caller (``shed_diff`` returns 1 for "differences found",
+    ``shed_create`` returns 1 for "already exists").
+    """
     ret_codes = []
     for path in paths:
         with _path_on_disk(ctx, path) as raw_path:
             try:
                 for realized_repository in _realize_effective_repositories(ctx, raw_path, **kwds):
-                    ret_codes.append(function(realized_repository))
+                    return_code = function(realized_repository)
+                    ret_codes.append(return_code)
+                    if stop_on_failure and return_code:
+                        return coalesce_return_codes(ret_codes)
             except RealizationException:
                 error(REALIZAION_PROBLEMS_MESSAGE)
                 return 254
@@ -995,7 +1004,7 @@ class RawRepositoryDirectory:
     def realizations(self, ctx, parent_directory, **kwds):
         names = self._repo_names()
 
-        for name in names:
+        for index, name in enumerate(names):
             directory = os.path.join(parent_directory, self._hash(name), name)
             multiple = self.multiple or len(names) > 1
             if not os.path.exists(directory):
@@ -1003,9 +1012,9 @@ class RawRepositoryDirectory:
             r_kwds = kwds.copy()
             if "name" in r_kwds:
                 del r_kwds["name"]
-            yield self._realize_to(ctx, directory, name, multiple, **r_kwds)
+            yield self._realize_to(ctx, directory, name, multiple, index == 0, **r_kwds)
 
-    def _realize_to(self, ctx, directory, name, multiple, **kwds):
+    def _realize_to(self, ctx, directory, name, multiple, first_in_directory, **kwds):
         fail_on_missing = kwds.get("fail_on_missing", True)
         ignore_list = []
         config = self._realize_config(name)
@@ -1040,6 +1049,7 @@ class RawRepositoryDirectory:
             config=config,
             multiple=multiple,
             missing=missing,
+            first_in_directory=first_in_directory,
         )
 
     def _repo_names(self):
@@ -1187,13 +1197,19 @@ class RealizedFile:
 
 
 class RealizedRepository:
-    def __init__(self, realized_path, real_path, config, multiple, missing):
+    def __init__(self, realized_path, real_path, config, multiple, missing, first_in_directory=True):
         self.path = realized_path
         self.real_path = real_path
         self.config = config
         self.name = config["name"]
         self.multiple = multiple
         self.missing = missing
+        # A .shed.yml with ``repositories``, ``auto_tool_repositories`` or
+        # ``suite`` produces several RealizedRepository objects that all share
+        # the same real_path. This is True only for the first of them, so that
+        # shed_lint reports problems in the .shed.yml file itself once, not
+        # once per repository.
+        self.first_in_directory = first_in_directory
 
     @property
     def owner(self):

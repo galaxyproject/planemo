@@ -10,6 +10,7 @@ import subprocess
 import sys
 import time
 import traceback
+from collections.abc import Callable
 from concurrent.futures import (
     as_completed,
     ThreadPoolExecutor,
@@ -17,12 +18,10 @@ from concurrent.futures import (
 from tempfile import mkdtemp
 from typing import (
     Any,
-    Callable,
-    List,
-    Optional,
 )
 from unittest import (
     skip,
+    SkipTest,
     TestCase,
 )
 
@@ -35,7 +34,7 @@ from galaxy.util import (
     unicodify,
     which,
 )
-from galaxy.util.unittest_utils import skip_if_site_down
+from galaxy.util.unittest_utils import is_site_up
 
 from planemo import (
     cli,
@@ -61,7 +60,38 @@ PROJECT_TEMPLATES_DIR = os.path.join(TEST_DIR, os.path.pardir, "project_template
 CWL_DRAFT3_DIR = os.path.join(PROJECT_TEMPLATES_DIR, "cwl_draft3_spec")
 NON_ZERO_EXIT_CODE = object()
 ZENODO_TEST_RECORD_API_URL = "https://zenodo.org/api/records/1321885"
+
+
+@functools.cache
+def _is_site_up(url: str) -> bool:
+    # Cache the probe so an unresponsive site costs one timeout per run, not one per test.
+    return is_site_up(url)
+
+
+def skip_if_site_down(url: str):
+    def method_wrapper(method):
+        @functools.wraps(method)
+        def wrapped_method(*args, **kwargs):
+            if not _is_site_up(url):
+                raise SkipTest(f"Test depends on [{url}] being up and it appears to be down.")
+            return method(*args, **kwargs)
+
+        return wrapped_method
+
+    return method_wrapper
+
+
 skip_if_zenodo_down = skip_if_site_down(ZENODO_TEST_RECORD_API_URL)
+# galaxy-util already exports skip_if_github_down/skip_if_workflowhub_down; define the
+# rest here until the pinned galaxy-util catches up with galaxyproject/galaxy#23685.
+skip_if_dockstore_down = skip_if_site_down("https://dockstore.org/")
+skip_if_quay_down = skip_if_site_down("https://quay.io/")
+skip_if_toolshed_down = skip_if_site_down("https://toolshed.g2.bx.psu.edu/")
+skip_if_testtoolshed_down = skip_if_site_down("https://testtoolshed.g2.bx.psu.edu/")
+skip_if_usegalaxy_eu_down = skip_if_site_down("https://usegalaxy.eu/")
+skip_if_raw_github_down = skip_if_site_down(
+    "https://raw.githubusercontent.com/galaxyproject/planemo/master/tests/data/tools/ok_conditional.xml"
+)
 CWLTOOL_CACHE_ENV_PROP = "PLANEMO_CWLTOOL_CACHE_DIRECTORY"
 
 
@@ -130,7 +160,7 @@ class CliTestCase(TestCase):
         self._runner = CliRunner()
         self._home = mkdtemp()
         self._old_config = os.environ.get(PLANEMO_CONFIG_ENV_PROP, None)
-        self._cleanup_hooks: List[Callable] = []
+        self._cleanup_hooks: list[Callable] = []
         self._port = None
         os.environ[PLANEMO_CONFIG_ENV_PROP] = self.planemo_yaml_path
         # The whole workspace cannot be isolated - it caches the Galaxy repository and
@@ -528,7 +558,7 @@ def wait_for_proxied_content(target_url: str, timeout: int = 30) -> str:
     the Host header set to the full subdomain hostname.
     """
     end = time.time() + timeout
-    last_error: Optional[Exception] = None
+    last_error: Exception | None = None
     while time.time() < end:
         try:
             scheme, rest = target_url.split("://", 1)
