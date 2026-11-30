@@ -12,6 +12,7 @@ from galaxy.tool_util.verify.interactor import DEFAULT_TOOL_TEST_WAIT
 from gxjobconfinit.types import Runner
 
 from .config import planemo_option
+from .galaxy.workflows import DEFAULT_TOOL_INSTALL_TIMEOUT
 
 
 def force_option(what="files"):
@@ -927,10 +928,10 @@ def shed_install_timeout_option():
     return planemo_option(
         "--shed_install_timeout",
         type=click.IntRange(1),
-        default=None,
+        default=DEFAULT_TOOL_INSTALL_TIMEOUT,
         help=(
             "Seconds to wait for each Galaxy API request made while installing Tool Shed "
-            "repositories before treating the install as failed. Defaults to one hour."
+            f"repositories before treating the install as failed. Defaults to {DEFAULT_TOOL_INSTALL_TIMEOUT}."
         ),
     )
 
