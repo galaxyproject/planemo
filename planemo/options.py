@@ -931,7 +931,8 @@ def shed_install_timeout_option():
         default=DEFAULT_TOOL_INSTALL_TIMEOUT,
         help=(
             "Seconds to wait for each Galaxy API request made while installing Tool Shed "
-            f"repositories before treating the install as failed. Defaults to {DEFAULT_TOOL_INSTALL_TIMEOUT}."
+            "repositories before treating the install as failed. ``shed_test`` also uses it "
+            f"as the limit on waiting for all installs to finish. Defaults to {DEFAULT_TOOL_INSTALL_TIMEOUT}."
         ),
     )
 
