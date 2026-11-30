@@ -538,6 +538,12 @@ def _install_shed_repos_from_tools_info(
             updated_repos = update_results.installed_repositories
         else:
             updated_repos = None
+    except requests.exceptions.Timeout as e:
+        # Install requests that time out are counted as errored repositories; this is one of the
+        # requests ephemeris makes to list what is already installed, so there is no repository to name.
+        raise Exception(
+            f"Timed out after {install_timeout} seconds waiting for Galaxy to list installed repositories."
+        ) from e
     finally:
         admin_gi.timeout = previous_timeout
 

@@ -110,6 +110,12 @@ def test_hung_install_does_not_block_remaining_repositories(hanging_galaxy):
     assert [r["name"] for r in installed] == ["other"]
 
 
+def test_hung_installed_repository_listing_times_out():
+    with _fake_galaxy(hang_get=True) as admin_gi:
+        with pytest.raises(Exception, match="waiting for Galaxy to list installed repositories"):
+            _install_shed_repos_from_tools_info([dict(REPOSITORY)], admin_gi, True, install_timeout=1)
+
+
 def test_shed_test_install_repo_times_out(hanging_galaxy):
     with pytest.raises(Exception, match="card/rgi at revision 84bd24ac33fd"):
         _shed_test_config(hanging_galaxy).install_repo(**REPOSITORY)
