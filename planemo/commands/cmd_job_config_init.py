@@ -9,7 +9,12 @@ from gxjobconfinit.generate import DevelopmentContext
 from planemo import options
 from planemo.cli import command_function
 from planemo.galaxy.config import get_all_tool_path_from_kwds
-from planemo.galaxy.job_conf import write_job_config
+from planemo.galaxy.job_conf import (
+    tpv_config_files_requested,
+    tpv_path_for,
+    TPV_SUCCESS_MESSAGE,
+    write_job_config,
+)
 from planemo.io import (
     info,
     launch_if_open_flagged,
@@ -19,7 +24,6 @@ from planemo.runnable import for_paths
 from planemo.tools import uris_to_paths
 
 SUCCESS_MESSAGE = "Wrote configuration template to %s, please open with editor to customize if needed."
-TPV_SUCCESS_MESSAGE = "Wrote TPV configuration to %s, layer your own configuration on top of it with --tpv_config_file."
 
 
 @click.command("job_config_init")
@@ -30,9 +34,13 @@ TPV_SUCCESS_MESSAGE = "Wrote TPV configuration to %s, layer your own configurati
 def cli(ctx, uris, **kwds):
     """Initialize an small Galaxy job config file for hosted workflow runs."""
     config_path = "job_conf.yml"
-    if os.path.exists(config_path):
-        warn(f"File '{config_path}' already exists, exiting.")
-        sys.exit(1)
+    paths_to_write = [config_path]
+    if tpv_config_files_requested(kwds):
+        paths_to_write.append(tpv_path_for(config_path))
+    for path_to_write in paths_to_write:
+        if os.path.exists(path_to_write):
+            warn(f"File '{path_to_write}' already exists, exiting.")
+            sys.exit(1)
 
     paths = uris_to_paths(ctx, uris)
     runnables = for_paths(paths)

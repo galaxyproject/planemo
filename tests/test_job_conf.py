@@ -2,6 +2,7 @@
 
 import os
 
+import pytest
 import yaml
 
 from planemo.galaxy.config import _handle_job_config_file
@@ -9,16 +10,15 @@ from planemo.galaxy.job_conf import (
     TPV_CONFIG_FILE_NAME,
     TPV_DEFAULT_TOOL,
     TPV_DESTINATION_NAME,
-    tpv_install_command,
 )
 
 SHARED_TPV_DATABASE = "https://gxy.io/tpv/db.yml"
 
 
-def _write(tmp_path, **kwds):
+def _write(tmp_path, galaxy_root=None, **kwds):
     """Write a job configuration for the given Planemo options and load the result."""
     kwds.setdefault("docker", True)
-    _handle_job_config_file(str(tmp_path), "planemo", None, set(), kwds)
+    _handle_job_config_file(str(tmp_path), "planemo", None, set(), kwds, galaxy_root)
     with open(kwds["job_config_file"]) as fh:
         job_config = yaml.safe_load(fh)
     return job_config, _load_tpv_config(tmp_path)
@@ -120,10 +120,10 @@ def test_tpv_keeps_container_settings(tmp_path):
         tmp_path, tpv_config_file=[_user_config(tmp_path)], docker=True, docker_extra_volume=["/data"]
     )
 
-    environment = job_config["execution"]["environments"]["local"]
     params = _tpv_params(tpv_config)
-    assert params["docker_enabled"] == environment["docker_enabled"]
-    assert params["docker_volumes"] == environment["docker_volumes"]
+    assert params["docker_enabled"] is True
+    assert params["docker_volumes"].startswith("$defaults,")
+    assert "/data" in params["docker_volumes"]
 
 
 def test_tpv_config_file_implies_tpv(tmp_path):
@@ -168,8 +168,49 @@ def test_tpv_destination_uses_requested_runner(tmp_path):
     assert destination["params"]["native_specification"] == ""
 
 
-def test_tpv_install_command():
-    """TPV is installed in the Galaxy virtualenv only when TPV is requested."""
-    assert tpv_install_command({}) is None
-    assert "total-perspective-vortex" in tpv_install_command({"tpv": True})
-    assert "total-perspective-vortex" in tpv_install_command({"tpv_config_file": ["user.tpv.yml"]})
+def test_tpv_drops_unused_configuration(tmp_path):
+    """Only the TPV environment is left, the generator's TPV database comment goes with it."""
+    job_config, _ = _write(tmp_path, tpv_config_file=[_user_config(tmp_path)])
+
+    assert list(job_config["execution"]["environments"]) == ["tpv"]
+    assert "runners" in job_config
+    with open(os.path.join(str(tmp_path), "job_conf.yml")) as fh:
+        contents = fh.read()
+    assert SHARED_TPV_DATABASE not in contents
+    assert "training.galaxyproject.org" not in contents
+
+
+def test_tpv_escapes_braces_it_copies(tmp_path):
+    """TPV evaluates the params of a destination, so literal braces have to be escaped."""
+    _, tpv_config = _write(
+        tmp_path, tpv_config_file=[_user_config(tmp_path)], docker_extra_volume=["/data/{sample}:ro"]
+    )
+
+    assert "{{sample}}" in _tpv_params(tpv_config)["docker_volumes"]
+    assert "{" not in _tpv_params(tpv_config)["docker_volumes"].replace("{{sample}}", "")
+
+
+def test_galaxy_version_is_taken_from_galaxy_root(tmp_path):
+    """The Galaxy of the instance decides which TPV key and runner are generated."""
+    galaxy_root = tmp_path / "galaxy"
+    version_dir = galaxy_root / "lib" / "galaxy"
+    version_dir.mkdir(parents=True)
+    (version_dir / "version.py").write_text('VERSION_MAJOR = "24.2"\n')
+    (tmp_path / "config").mkdir()
+
+    job_config, _ = _write(tmp_path / "config", galaxy_root=str(galaxy_root), tpv_config_file=[_user_config(tmp_path)])
+
+    assert _tpv_environment(job_config)["runner"] == "dynamic"
+    assert _tpv_references(job_config)[0] == "tpv_config_files"
+
+
+def test_tpv_config_file_with_job_config_file_fails(tmp_path):
+    """Requested TPV configurations are not dropped silently when the job config is given."""
+    with pytest.raises(Exception, match="--tpv_config_file"):
+        _handle_job_config_file(
+            str(tmp_path),
+            "planemo",
+            None,
+            set(),
+            {"tpv_config_file": [_user_config(tmp_path)], "job_config_file": "/tmp/job_conf.yml"},
+        )

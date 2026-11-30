@@ -15,7 +15,11 @@ from planemo.database import (
     database_source_context,
 )
 from planemo.galaxy.api import test_credentials_valid
-from planemo.galaxy.job_conf import write_job_config
+from planemo.galaxy.job_conf import (
+    tpv_config_files_requested,
+    tpv_path_for,
+    write_job_config,
+)
 from .config import DATABASE_LOCATION_TEMPLATE
 
 PROFILE_OPTIONS_JSON_NAME = "planemo_profile_options.json"
@@ -249,16 +253,20 @@ def _profile_directory(ctx, profile_name):
 def initialize_job_config(ctx, profile_name, **kwds):
     profile_directory = _profile_directory(ctx, profile_name)
     job_config_path = os.path.join(profile_directory, "job_conf.yml")
-    if os.path.exists(job_config_path):
-        raise click.ClickException(f"File '{job_config_path}' already exists, exiting.")
+    paths_to_write = [job_config_path]
+    if tpv_config_files_requested(kwds):
+        paths_to_write.append(tpv_path_for(job_config_path))
+    for path_to_write in paths_to_write:
+        if os.path.exists(path_to_write):
+            raise click.ClickException(f"File '{path_to_write}' already exists, exiting.")
 
-    write_job_config(job_config_path, kwds)
+    written = write_job_config(job_config_path, kwds)
 
     config, profile_config_path = _load_profile_to_json(ctx, profile_name)
     config["job_config_file"] = os.path.abspath(job_config_path)
     with open(profile_config_path, "w") as f:
         json.dump(config, f)
-    return job_config_path
+    return written
 
 
 __all__ = (

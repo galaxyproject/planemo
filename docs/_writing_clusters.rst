@@ -102,6 +102,13 @@ manages (with ``planemo job_config_init``: in the current directory):
     settings of the job configuration, and a ``default`` tool entity that all tools not
     mentioned elsewhere inherit from.
 
+The rewritten job configuration has no tool class assignment: Galaxy resolves it before it
+asks TPV, so it would route the tools around the configuration. Every tool of the run is
+mapped by TPV instead, and therefore runs on the runner of ``planemo_default`` rather than on
+the local runner. The consequence for ``--docker_run_extra_arguments`` and the other
+container settings is that they still apply to all of these jobs: they are part of the
+generated destination.
+
 ``--tpv_config_file`` can be passed several times. The files are layered on top of the
 generated configuration in the order they are given, and a configuration only changes the
 tools it mentions. What Planemo generates is self-contained: it references no shared
@@ -111,11 +118,60 @@ to the ``default`` tool entity of your own configuration, or download the shared
 database (``curl -o db.yml https://gxy.io/tpv/db.yml``) and pass the local file with
 ``--tpv_config_file``.
 
-TPV is a Galaxy dependency rather than a Planemo one. Planemo installs
-`total-perspective-vortex`_ into the virtualenv of the Galaxy instance it manages when it is
-missing, so the first run with ``--tpv`` takes a bit longer. Only Galaxy instances managed
-by Planemo are affected - with ``--galaxy_url`` the job configuration of the target instance
-applies.
+A configuration of your own only needs to name what it wants to change. The following
+``.tpv.conf`` runs every container based tool without network access - ``planemo_default`` is
+redefined, and TPV merges the two definitions - and the tools whose ids match the regular
+expression with the host network of the Docker daemon:
+
+::
+
+    destinations:
+      planemo_default:
+        params:
+          docker_run_extra_arguments: --net none
+
+      full_network:
+        inherits: planemo_default
+        scheduling:
+          require:
+            - full_network
+        params:
+          docker_run_extra_arguments: --net host
+
+    tools:
+      "(.*/)?fastqc(/.*)?$":
+        scheduling:
+          require:
+            - full_network
+
+Tool ids are matched as regular expressions, and matching is a prefix match, so the pattern
+has to be anchored - ``fastqc`` alone would also select ``fastqc_reporter``. Tools installed
+from the Tool Shed have a fully qualified id (``toolshed.g2.bx.psu.edu/repos/iuc/fastqc/0.74+galaxy0``)
+and tools from a local directory just their name, which is what the ``(.*/)?`` and
+``(/.*)?$`` of the example cover. The report ``planemo test`` writes
+(``--test_output_json``, ``tool_test_output.json`` by default) tells which ids were used.
+
+The ``full_network`` destination is a second destination rather than a change of
+``planemo_default``, because the tools of a test run are not known when the job configuration
+is written: a tool asks for it with ``scheduling.require``, and since ``planemo_default``
+does not accept that tag, TPV sends the job to the destination that requires it.
+
+The `Planemo CI action <https://github.com/galaxyproject/planemo-ci-action>`_ looks for a
+``.tpv.conf`` in the root of a tool repository and passes it to ``planemo test``, so a tool
+repository switches the container network of its tests without any further configuration.
+
+TPV is a Galaxy dependency rather than a Planemo one: Galaxy installs
+`total-perspective-vortex`_ into its virtualenv while setting up the instance, because
+``--tpv`` makes it a conditional requirement of the job configuration. That needs a Galaxy
+release that supports TPV destinations; Planemo tells galaxy-job-config-init which release it
+manages, so the generated configuration uses the TPV options of that release (``tpv_configs``
+since 25.0, ``tpv_config_files`` before). Only Galaxy instances managed by Planemo are
+affected - with ``--galaxy_url`` the job configuration of the target instance applies.
+
+Layering ``--tpv_config_file`` needs the job configuration Planemo generates. Planemo fails
+instead of ignoring the option when the job configuration comes from somewhere else
+(``--job_config_file``, a profile with a stored job configuration, or ``--engine
+docker_galaxy``).
 
 .. _Slurm: http://slurm.schedmd.com/
 .. _Total Perspective Vortex (TPV): https://total-perspective-vortex.readthedocs.io/

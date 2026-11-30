@@ -11,6 +11,11 @@ tools their own container settings - for instance a different Docker network mod
 configuration only changes the tools it mentions, everything else keeps running with the
 destination Planemo generates.
 
+To make that happen the tool class assignment of the generated configuration has to go:
+Galaxy resolves it before TPV is consulted, and every tool of a ``planemo test`` run is
+``class: local``, so it would never reach TPV. The consequence is that such tools now run
+on the runner of ``planemo_default`` instead of on the local runner.
+
 ``--tpv`` alone is unaffected by this: it uses the configuration galaxy-job-config-init
 generates, which references the shared Galaxy TPV database.
 """
@@ -46,9 +51,6 @@ TPV_DESTINATION_NAME = "planemo_default"
 #: Name of the TPV tool entity all tools inherit from (see ``global.default_inherits``).
 TPV_DEFAULT_TOOL = "default"
 
-#: Location TPV is imported from by Galaxy when ``runner: dynamic_tpv`` is used.
-TPV_PACKAGE = "total-perspective-vortex"
-
 #: Scheduling tags the generated destination accepts. Galaxy rejects user defined tools
 #: unless a destination accepts them explicitly, and container based tools are tagged with
 #: the tags of their container system.
@@ -68,6 +70,8 @@ TPV_CONFIG_HEADER = """\
 
 YAML_COMMENT_WIDTH = 1000
 
+TPV_SUCCESS_MESSAGE = "Wrote TPV configuration to %s, layer your own configuration on top of it with --tpv_config_file."
+
 
 def tpv_requested(kwds: Dict[str, Any]) -> bool:
     """Return True if the generated job configuration should use TPV."""
@@ -77,17 +81,6 @@ def tpv_requested(kwds: Dict[str, Any]) -> bool:
 def tpv_config_files_requested(kwds: Dict[str, Any]) -> bool:
     """Return True if TPV configurations of the user should be layered on the generated one."""
     return bool(kwds.get("tpv_config_file"))
-
-
-def tpv_install_command(kwds: Dict[str, Any]) -> Optional[str]:
-    """Return a shell command making TPV importable in the Galaxy virtualenv, if needed."""
-    if not tpv_requested(kwds):
-        return None
-    return (
-        "if ! python -c 'import tpv' > /dev/null 2>&1; then "
-        'echo "Installing Total Perspective Vortex (tpv) into the Galaxy virtualenv."; '
-        f"pip install {TPV_PACKAGE}; fi"
-    )
 
 
 def write_job_config(
@@ -106,7 +99,7 @@ def write_job_config(
 
     written = []
     if tpv_config_files_requested(kwds):
-        tpv_config_path = os.path.join(os.path.dirname(job_config_path), TPV_CONFIG_FILE_NAME)
+        tpv_config_path = tpv_path_for(job_config_path)
         config = _load_yaml(contents)
         tpv_contents = _apply_tpv(config, tpv_config_path, tpv_config_files, _runner(kwds))
         contents = _dump_yaml(config)
@@ -115,6 +108,11 @@ def write_job_config(
 
     write_file(job_config_path, contents)
     return [job_config_path] + written
+
+
+def tpv_path_for(job_config_path: str) -> str:
+    """Return the path of the TPV configuration written next to a job configuration."""
+    return os.path.join(os.path.dirname(os.path.abspath(job_config_path)), TPV_CONFIG_FILE_NAME)
 
 
 def _init_kwds(kwds: Dict[str, Any]) -> Dict[str, Any]:
@@ -160,9 +158,6 @@ def _apply_tpv(config, tpv_config_path: str, tpv_config_files: List[str], runner
     environments = execution["environments"]
     tpv_environment = environments[TPV_ENVIRONMENT]
 
-    # Tool based environment assignment would bypass TPV, let TPV map every tool.
-    config.pop("tools", None)
-
     tpv_config = {
         "global": {"default_inherits": TPV_DEFAULT_TOOL},
         # Tools that no other configuration mentions are mapped to planemo_default.
@@ -170,21 +165,35 @@ def _apply_tpv(config, tpv_config_path: str, tpv_config_files: List[str], runner
         "destinations": {TPV_DESTINATION_NAME: _tpv_destination(environments, runner)},
     }
 
-    # Only reference the generated configuration and the files Planemo was asked for: the
-    # shared database galaxy-job-config-init points at would assign tools to destinations
-    # that are not defined here.
-    config_key = _tpv_config_key(tpv_environment)
-    tpv_environment[config_key] = [tpv_config_path] + tpv_config_files
+    # Galaxy resolves the tool class assignment before it consults TPV, so it would route
+    # the tools of the run around the configuration. Without it every tool is mapped by
+    # TPV, and the environments nothing refers to anymore go as well.
+    config.pop("tools", None)
+    execution["environments"] = {
+        TPV_ENVIRONMENT: _tpv_job_environment(tpv_environment, tpv_config_path, tpv_config_files)
+    }
 
     return TPV_CONFIG_HEADER + yaml.safe_dump(tpv_config, sort_keys=False)
 
 
-def _tpv_config_key(tpv_environment) -> str:
-    """Return the name of the environment key referencing TPV configurations."""
-    for key in ("tpv_configs", "tpv_config_files"):
-        if key in tpv_environment:
-            return key
-    raise ValueError(f"TPV environment [{TPV_ENVIRONMENT}] references no TPV configuration.")
+def _tpv_job_environment(tpv_environment, tpv_config_path: str, tpv_config_files: List[str]) -> Dict[str, Any]:
+    """Return the TPV environment referencing only the generated and requested files.
+
+    Rebuilding the mapping also drops the comments of the generated one, in particular the
+    pointer to the shared TPV database, which is no longer used.
+    """
+    config_keys = _tpv_config_keys(tpv_environment)
+    environment = {key: value for key, value in tpv_environment.items() if key not in config_keys}
+    environment[config_keys[0]] = [tpv_config_path] + tpv_config_files
+    return environment
+
+
+def _tpv_config_keys(tpv_environment) -> List[str]:
+    """Return the names of the environment keys referencing TPV configurations."""
+    keys = [key for key in ("tpv_configs", "tpv_config_files") if key in tpv_environment]
+    if not keys:
+        raise ValueError(f"TPV environment [{TPV_ENVIRONMENT}] references no TPV configuration.")
+    return keys
 
 
 def _tpv_destination(environments, runner: str) -> Dict[str, Any]:
@@ -192,7 +201,7 @@ def _tpv_destination(environments, runner: str) -> Dict[str, Any]:
     environment = _job_runner_environment(environments, runner)
     # Everything Galaxy accepts in a job destination (i.e. an environment without its runner)
     # has to be nested under params in TPV.
-    params = {key: value for key, value in environment.items() if key != "runner"}
+    params = {key: _escape_tpv_template(value) for key, value in environment.items() if key != "runner"}
     destination: Dict[str, Any] = {
         "runner": environment.get("runner", runner),
         "scheduling": {"accept": list(TPV_DESTINATION_TAGS)},
@@ -209,4 +218,18 @@ def _job_runner_environment(environments, runner: str) -> Dict[str, Any]:
     for name, environment in environments.items():
         if name != TPV_ENVIRONMENT:
             return environment
-    return {}
+    raise ValueError(
+        f"The generated job configuration provides no environment for the job runner '{runner}', "
+        f"only the TPV environment [{TPV_ENVIRONMENT}]."
+    )
+
+
+def _escape_tpv_template(value):
+    """Double braces, since TPV evaluates the values of a destination's params as a template."""
+    if isinstance(value, str):
+        return value.replace("{", "{{").replace("}", "}}")
+    if isinstance(value, dict):
+        return {key: _escape_tpv_template(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_escape_tpv_template(item) for item in value]
+    return value
