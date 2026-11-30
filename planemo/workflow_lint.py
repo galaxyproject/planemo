@@ -12,7 +12,6 @@ from typing import (
     TYPE_CHECKING,
 )
 
-import requests
 import yaml
 from bioblend import toolshed
 from bioblend.toolshed import ToolShedInstance
@@ -23,6 +22,7 @@ from galaxy.tool_util.lint import (
 from galaxy.tool_util.loader_directory import EXCLUDE_WALK_DIRS
 from galaxy.tool_util.parser.yaml import __to_test_assert_list
 from galaxy.tool_util.verify import asserts
+from galaxy.util import requests
 from gxformat2.lint import (
     _try_build_nf2,
     lint_best_practices_format2,

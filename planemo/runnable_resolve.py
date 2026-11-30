@@ -3,7 +3,7 @@ from typing import (
     Any,
 )
 
-import requests
+from galaxy.util import requests
 
 from planemo.galaxy.profiles import translate_alias
 from planemo.galaxy.workflows import (
