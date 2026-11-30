@@ -419,18 +419,18 @@ def lint_tool_data_tables(realized_repository: "RealizedRepository", lint_ctx):
         # check them only once.
         return
     path = realized_repository.real_path
-    table_configs = [
-        os.path.join(path, name)
-        for name in ("tool_data_table_conf.xml.sample", "tool_data_table_conf.xml.test")
-        if os.path.exists(os.path.join(path, name))
-    ]
+    repository_files = _data_table_files_by_name(path)
+    # Like the Tool Shed (and planemo test, for the .test file in test-data/),
+    # use table configs from anywhere in the repository.
+    table_configs = repository_files.get(TOOL_DATA_TABLE_CONF_SAMPLE, []) + repository_files.get(
+        TOOL_DATA_TABLE_CONF_TEST, []
+    )
     if not table_configs:
-        lint_ctx.info("No tool_data_table_conf.xml.sample or .test file found, skipping.")
+        lint_ctx.info(f"No {TOOL_DATA_TABLE_CONF_SAMPLE} or .test file found, skipping.")
         return
-    sample_files = _sample_files_by_name(path)
     checked = set()
     for table_config in table_configs:
-        config_name = os.path.basename(table_config)
+        config_name = os.path.relpath(table_config, path)
         try:
             root = ET.parse(table_config).getroot()
         except ET.ParseError as e:
@@ -450,7 +450,7 @@ def lint_tool_data_tables(realized_repository: "RealizedRepository", lint_ctx):
                 file_path = file_el.get("path")
                 if not file_path:
                     continue
-                loc_paths = _loc_file_candidates(path, file_path, sample_files)
+                loc_paths = _loc_file_candidates(path, table_config, file_path, repository_files)
                 if not loc_paths:
                     lint_ctx.info(f"No .loc file for {file_path} (data table '{name}' in {config_name}) found.")
                 for loc_path in loc_paths:
@@ -473,30 +473,36 @@ def _data_table_num_columns(table):
     return None
 
 
-def _sample_files_by_name(repo_path):
-    """Map each ``*.sample`` file name in the repository to its paths.
+TOOL_DATA_TABLE_CONF_SAMPLE = "tool_data_table_conf.xml.sample"
+TOOL_DATA_TABLE_CONF_TEST = "tool_data_table_conf.xml.test"
 
-    Galaxy installs ``.loc.sample`` files from anywhere in a repository and
-    matches them to data tables by file name, not only from ``tool-data/``.
+
+def _data_table_files_by_name(repo_path):
+    """Map each ``*.sample`` and ``tool_data_table_conf.xml.test`` file name in the repository to its paths.
+
+    Galaxy installs ``.loc.sample`` files and ``tool_data_table_conf.xml.sample``
+    from anywhere in a repository and matches them by file name, not only
+    from ``tool-data/`` or the repository root.
     """
-    sample_files: dict[str, list[str]] = {}
+    found: dict[str, list[str]] = {}
     for root, dirs, files in os.walk(repo_path):
         dirs[:] = sorted(d for d in dirs if not d.startswith("."))
         for file_name in sorted(files):
-            if file_name.endswith(".sample"):
-                sample_files.setdefault(file_name, []).append(os.path.join(root, file_name))
-    return sample_files
+            if file_name.endswith(".sample") or file_name == TOOL_DATA_TABLE_CONF_TEST:
+                found.setdefault(file_name, []).append(os.path.join(root, file_name))
+    return found
 
 
-def _loc_file_candidates(repo_path, file_path, sample_files):
+def _loc_file_candidates(repo_path, table_config, file_path, repository_files):
     """Return the .loc files in the repository that a data table <file path> refers to."""
     if "${__HERE__}" in file_path:
-        candidates = [file_path.replace("${__HERE__}", repo_path)]
+        # Galaxy expands ${__HERE__} to the directory of the table config.
+        candidates = [file_path.replace("${__HERE__}", os.path.dirname(table_config))]
     else:
         # Paths like tool-data/foo.loc are relative to Galaxy's tool data
         # directory; the repository ships foo.loc.sample, usually in tool-data/.
         loc_name = os.path.basename(file_path)
-        candidates = [os.path.join(repo_path, "tool-data", loc_name)] + sample_files.get(loc_name + ".sample", [])
+        candidates = [os.path.join(repo_path, "tool-data", loc_name)] + repository_files.get(loc_name + ".sample", [])
     return [os.path.normpath(c) for c in candidates if os.path.isfile(c)]
 
 

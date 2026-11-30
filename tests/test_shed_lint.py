@@ -390,12 +390,15 @@ class ShedLintTestCase(CliTestCase):
                 [],
                 columns='<column name="value" index="0" /><column name="len_path" index="2" />',
                 separator="|",
+                comment_char=";",
             )
             result = self._check_exit_code(
                 ["shed_lint", "--fail_level", "error", "--skip", "shed_remote_repository_url"],
                 exit_code=1,
             )
-            assert "line 6 has" not in result.output
+            # The ;-comment header (lines 1-5) and the valid line 6 are not reported.
+            for line_number in range(1, 7):
+                assert f"line {line_number} has" not in result.output
             assert "tool-data/test_table.loc.sample line 7 has 2 '|'-separated field(s)" in result.output
             assert "tool-data/test_table.loc.sample line 8 has 1 '|'-separated field(s)" in result.output
             assert "separated by TABs instead of '|'s" in result.output
@@ -422,6 +425,47 @@ class ShedLintTestCase(CliTestCase):
             )
             assert "ERROR: test_table.loc.sample line 6 has 1 TAB-separated field(s)" in result.output
 
+    def test_tool_data_tables_configs_outside_root(self):
+        # The Tool Shed reads tool_data_table_conf.xml.sample from anywhere in
+        # the repository, and planemo test finds the .test file in test-data/.
+        with self._isolate_repo("single_tool") as f:
+            _write_data_table_repo(f, ["s"], ["s"], sample_config_dir="tool-data", test_config_dir="test-data")
+            result = self._check_exit_code(
+                ["shed_lint", "--fail_level", "error", "--skip", "shed_remote_repository_url"],
+                exit_code=1,
+            )
+            assert "ERROR: tool-data/test_table.loc.sample line 6 has 1 TAB-separated field(s)" in result.output
+            assert "ERROR: test-data/test_table.loc line 1 has 1 TAB-separated field(s)" in result.output
+
+    def test_tool_data_tables_broken_config_is_error(self):
+        with self._isolate_repo("single_tool") as f:
+            _write_data_table_repo(f, ["s"], [])
+            with open(join(f, "tool_data_table_conf.xml.test"), "w") as fh:
+                fh.write("<tables><table>")
+            result = self._check_exit_code(
+                ["shed_lint", "--fail_level", "error", "--skip", "shed_remote_repository_url"],
+                exit_code=1,
+            )
+            assert "ERROR: Failed to parse tool_data_table_conf.xml.test" in result.output
+            # The other table config is still checked.
+            assert "ERROR: tool-data/test_table.loc.sample line 6" in result.output
+
+    def test_tool_data_tables_without_columns_is_warning(self):
+        with self._isolate_repo("single_tool") as f:
+            _write_data_table_repo(f, ["s"], [], columns="")
+            result = self._check_exit_code(
+                ["shed_lint", "--fail_level", "error", "--skip", "shed_remote_repository_url"],
+                exit_code=0,
+            )
+            assert (
+                "WARNING: Data table 'test_table' in tool_data_table_conf.xml.sample does not define any columns."
+                in result.output
+            )
+            self._check_exit_code(
+                ["shed_lint", "--fail_level", "warn", "--skip", "shed_remote_repository_url"],
+                exit_code=1,
+            )
+
     def test_tool_data_tables_reported_once_per_directory(self):
         # A suite .shed.yml gives several repositories that share the files.
         with self._isolate_repo("multi_repos_flat_flag_suite") as f:
@@ -446,22 +490,29 @@ def _write_data_table_repo(
     columns="<columns>value, name, len_path</columns>",
     separator=None,
     sample_dir="tool-data",
+    sample_config_dir=".",
+    test_config_dir=".",
+    comment_char="#",
 ):
     """Add a 3-column data table with a .loc.sample and a test .loc to a repository."""
     separator_attribute = f' separator="{separator}"' if separator else ""
     table = f"""<tables>
-    <table name="test_table" comment_char="#"{separator_attribute}>
+    <table name="test_table" comment_char="{comment_char}"{separator_attribute}>
         {columns}
         <file path="%s" />
     </table>
 </tables>
 """
-    with open(join(path, "tool_data_table_conf.xml.sample"), "w") as fh:
+    for config_dir in (sample_config_dir, test_config_dir):
+        os.makedirs(join(path, config_dir), exist_ok=True)
+    with open(join(path, sample_config_dir, "tool_data_table_conf.xml.sample"), "w") as fh:
         fh.write(table % "tool-data/test_table.loc")
-    with open(join(path, "tool_data_table_conf.xml.test"), "w") as fh:
-        fh.write(table % "${__HERE__}/test-data/test_table.loc")
+    # ${__HERE__} is the directory of the table config.
+    test_loc = os.path.relpath(join("test-data", "test_table.loc"), test_config_dir)
+    with open(join(path, test_config_dir, "tool_data_table_conf.xml.test"), "w") as fh:
+        fh.write(table % f"${{__HERE__}}/{test_loc}")
     os.makedirs(join(path, sample_dir), exist_ok=True)
-    header = "#This is a sample file.\n#\n#<value>\t\t<name>\t\t<len_path>\n#\n#\n"
+    header = "{0}This is a sample file.\n{0}\n{0}<value>\t\t<name>\t\t<len_path>\n{0}\n{0}\n".format(comment_char)
     with open(join(path, sample_dir, "test_table.loc.sample"), "w") as fh:
         fh.write(header + "".join(f"{line}\n" for line in sample_lines))
     with open(join(path, "test-data", "test_table.loc"), "w") as fh:
