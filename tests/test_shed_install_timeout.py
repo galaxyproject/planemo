@@ -24,25 +24,32 @@ REPOSITORY = {
     "changeset_revision": "84bd24ac33fd",
     "tool_shed_url": "https://toolshed.g2.bx.psu.edu",
 }
+# Far longer than the 1 second client timeout the tests use.
+HANG_SECONDS = 10
 
 
 @contextlib.contextmanager
 def _fake_galaxy(hang_get=False, hang_names=("rgi",)):
-    """A Galaxy whose install requests for ``hang_names`` (and optionally every GET) never return."""
+    """A Galaxy whose install requests for ``hang_names`` (and optionally every GET) hang."""
     release = threading.Event()
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             if hang_get:
-                release.wait()
+                self._hang()
             else:
                 self._json([])
 
         def do_POST(self):
             payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             if payload["name"] in hang_names:
-                release.wait()
+                self._hang()
             else:
+                self._json([])
+
+        def _hang(self):
+            # Answer eventually, so a client without a timeout fails the test instead of blocking the run.
+            if not release.wait(HANG_SECONDS):
                 self._json([])
 
         def _json(self, value):
