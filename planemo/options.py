@@ -876,8 +876,9 @@ def test_data_mirror_option():
             "https://depot.galaxyproject.org/iwc-test-data/. Inputs with a remote location "
             "and declared hashes are fetched from the first mirror that has them, and from "
             "their original location otherwise; Galaxy verifies the hashes and must be able "
-            "to reach the mirror. Applies to inputs staged from job files (workflow tests and "
-            "planemo run), not to Galaxy tool tests. May be given more than once; the "
+            "to reach the mirror, and records the mirror URL as the dataset's source. Applies "
+            "to inputs staged from job files (workflow tests, planemo run and planemo "
+            "upload_data), not to Galaxy tool tests. May be given more than once; the "
             "PLANEMO_TEST_DATA_MIRROR environment variable takes space-separated URLs."
         ),
     )
@@ -1499,7 +1500,6 @@ def galaxy_config_options():
         conda_auto_init_option(),
         simultaneous_upload_option(),
         check_uploads_ok_option(),
-        test_data_mirror_option(),
         # Profile options...
         profile_option(),
         profile_database_options(),

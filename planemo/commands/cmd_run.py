@@ -24,6 +24,7 @@ from planemo.test.results import StructuredData
 @options.required_job_arg()
 @options.galaxy_run_options()
 @options.galaxy_config_options()
+@options.test_data_mirror_option()
 @options.enable_cwl_option()
 @options.galaxy_cwl_root_option()
 @options.run_history_tags_option()

@@ -81,25 +81,41 @@ class HashMirrors:
     def rewrite_job(self, job: Dict[str, Any]) -> int:
         """Point remote files in ``job`` at mirror copies, returning how many were rewritten.
 
-        Only Files that galaxy-tool-util stages with their ``name`` and ``hashes`` are
-        considered: job inputs, items of lists and elements of collections. Files in
-        records and composite data are staged without their hashes and are left alone.
+        The walk follows galaxy-tool-util's ``galactic_job_json``, so that only Files it
+        uploads with their ``name`` and ``hashes`` are rewritten: job inputs, Files directly
+        in a list, and the Files of a collection, at whatever depth its ``collection_type``
+        gives. Everything else keeps its original location: Files in records (uploaded
+        without name or hashes), composite Files (their own location is not uploaded and
+        their parts carry no hashes), Files and collections with a ``galaxy_id`` (not
+        uploaded), and anything in a list other than a File (uploaded as a JSON object,
+        whose content must not change).
         """
-        return sum(self._rewrite_item(value) for value in job.values())
+        rewritten = 0
+        for value in job.values():
+            if isinstance(value, list):
+                rewritten += sum(self._rewrite_file(item) for item in value)
+            elif _is_class(value, "Collection"):
+                if not value.get("galaxy_id") and isinstance(value.get("collection_type"), str):
+                    rewritten += self._rewrite_elements(value, value["collection_type"])
+            else:
+                rewritten += self._rewrite_file(value)
+        return rewritten
 
-    def _rewrite_item(self, item: Any) -> int:
-        if isinstance(item, list):
-            return sum(self._rewrite_item(value) for value in item)
-        if not isinstance(item, dict):
+    def _rewrite_elements(self, collection: Dict[str, Any], collection_type: str) -> int:
+        elements = collection.get("elements")
+        if not isinstance(elements, list):
             return 0
-        if item.get("class") == "Collection":
-            return sum(self._rewrite_item(element) for element in item.get("elements") or [])
-        if item.get("class") == "File":
-            return self._rewrite_file(item)
-        return 0
+        if ":" not in collection_type:
+            return sum(self._rewrite_file(element) for element in elements)
+        # as in galaxy-tool-util, the collection type says an element is a nested
+        # collection, whether or not the element has class: Collection
+        sub_collection_type = collection_type.split(":", 1)[1]
+        return sum(
+            self._rewrite_elements(element, sub_collection_type) for element in elements if isinstance(element, dict)
+        )
 
-    def _rewrite_file(self, file: Dict[str, Any]) -> int:
-        if not file.get("hashes") or file.get("composite_data"):
+    def _rewrite_file(self, file: Any) -> int:
+        if not _is_class(file, "File") or file.get("galaxy_id") or not file.get("hashes") or file.get("composite_data"):
             return 0
         # same choice as galaxy-tool-util's staging
         key = "location" if file.get("location") else "path"
@@ -115,6 +131,10 @@ class HashMirrors:
             file["name"] = os.path.basename(location)
         file[key] = url
         return 1
+
+
+def _is_class(value: Any, cls: str) -> bool:
+    return isinstance(value, dict) and value.get("class") == cls
 
 
 @functools.lru_cache(maxsize=None)

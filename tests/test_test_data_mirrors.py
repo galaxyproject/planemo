@@ -1,5 +1,6 @@
 """Unit tests for :mod:`planemo.galaxy.test_data_mirrors`."""
 
+import copy
 import os
 from unittest import mock
 
@@ -106,14 +107,31 @@ def test_rewrite_job():
                 }
             ],
         },
+        # galaxy-tool-util takes nesting from the collection type, not from class: Collection
+        "nested_without_class": {
+            "class": "Collection",
+            "collection_type": "list:list:paired",
+            "elements": [
+                {
+                    "identifier": "batch1",
+                    "elements": [{"identifier": "sample1", "elements": [_file(identifier="forward", hashes=hashes)]}],
+                }
+            ],
+        },
         "list": [_file(hashes=hashes)],
+        # uploaded as JSON objects by galaxy-tool-util, so their content must not change
+        "list_of_lists": [[_file(hashes=hashes)]],
+        "collection_in_list": [{"class": "Collection", "collection_type": "list", "elements": [_file(hashes=hashes)]}],
+        # already in Galaxy, not uploaded
+        "galaxy_id": _file(hashes=hashes, galaxy_id="f2db41e1fa331b3e"),
         "empty_name": _file(hashes=hashes, name=""),
         "path": {"class": "File", "location": "", "path": ORIGINAL, "hashes": hashes},
         # staged without name and hashes by galaxy-tool-util, so Galaxy could not check a mirror copy
         "record": {"reads": _file(hashes=hashes)},
         "composite": _file(hashes=hashes, composite_data=[ORIGINAL]),
     }
-    assert HashMirrors([MIRROR]).rewrite_job(job) == 6
+    unchanged = {key: copy.deepcopy(job[key]) for key in ("list_of_lists", "collection_in_list", "galaxy_id")}
+    assert HashMirrors([MIRROR]).rewrite_job(job) == 7
     mirror_url = f"{MIRROR}sha1/{SHA1[:2]}/{SHA1}"
     assert job["reads"] == _file(location=mirror_url, hashes=hashes, name="reads.fastq.gz?download=1")
     assert job["named"] == _file(location=mirror_url, hashes=hashes, name="my reads")
@@ -122,62 +140,99 @@ def test_rewrite_job():
     element = job["collection"]["elements"][0]["elements"][0]
     assert element["location"] == mirror_url
     assert element["identifier"] == "forward"
+    nested_element = job["nested_without_class"]["elements"][0]["elements"][0]["elements"][0]
+    assert nested_element["location"] == mirror_url
     assert job["list"][0]["location"] == mirror_url
+    for key, value in unchanged.items():
+        assert job[key] == value
     assert job["empty_name"]["name"] == "reads.fastq.gz?download=1"
     assert job["path"]["path"] == mirror_url
     assert job["record"] == {"reads": _file(hashes=hashes)}
     assert job["composite"] == _file(hashes=hashes, composite_data=[ORIGINAL])
 
 
-@responses.activate
-def test_stage_in_uses_mirror(tmp_path):
-    hash_mirrors.cache_clear()
-    responses.add(responses.HEAD, f"{MIRROR}sha256/{SHA256[:2]}/{SHA256}", status=200)
+class FakeGalaxy:
+    """The Galaxy API that stage_in uploads to, recording the payload of each upload.
+
+    Staging runs through the real PlanemoStagingInterface and galaxy-tool-util, so the
+    tests check what Galaxy would be asked to fetch.
+    """
+
+    def __init__(self, version_major="25.0"):
+        self.uploads = []
+        self.config = mock.MagicMock()
+        self.config.version_major = version_major
+        self.config.use_path_paste = False
+        user_gi = self.config.user_gi
+        user_gi.url = "https://galaxy.example.org/api"
+        user_gi.make_post_request.side_effect = self._post
+        user_gi.jobs.show_job.return_value = {"state": "ok", "outputs": {}, "output_collections": {}}
+
+    def _post(self, url, payload, files_attached=False):
+        if url.endswith("/dataset_collections"):
+            return {"id": "hdca1"}
+        self.uploads.append(payload)
+        index = len(self.uploads)
+        return {"outputs": [{"id": f"hda{index}"}], "jobs": [{"id": f"job{index}"}]}
+
+    @property
+    def fetched(self):
+        """The url, name and hashes of each dataset uploaded through the fetch API."""
+        elements = [upload["targets"][0]["elements"][0] for upload in self.uploads]
+        return [(element["url"], element["name"], element.get("hashes")) for element in elements]
+
+
+def _stage(tmp_path, job, galaxy, **kwds):
     job_path = tmp_path / "job.yml"
-    job_path.write_text(yaml.safe_dump({"input": _file(hashes=[{"hash_function": "SHA-256", "hash_value": SHA256}])}))
+    job_path.write_text(yaml.safe_dump(job))
     runnable = Runnable(os.path.join(TEST_DATA_DIR, "wf2.ga"), RunnableType.galaxy_workflow)
-    with mock.patch("planemo.galaxy.activity.PlanemoStagingInterface") as staging_interface:
-        staging_interface.return_value.stage.return_value = ({}, [])
-        stage_in(
-            create_test_context(),
-            runnable,
-            mock.MagicMock(),
-            str(job_path),
-            history_id="historyid123",
-            test_data_mirror=(MIRROR,),
-        )
-    stage_kwds = staging_interface.return_value.stage.call_args.kwargs
-    assert "job_path" not in stage_kwds
-    assert stage_kwds["job_dir"] == str(tmp_path)
-    assert stage_kwds["job"]["input"]["location"] == f"{MIRROR}sha256/{SHA256[:2]}/{SHA256}"
-    assert stage_kwds["job"]["input"]["name"] == "reads.fastq.gz?download=1"
+    hash_mirrors.cache_clear()
+    stage_in(create_test_context(), runnable, galaxy.config, str(job_path), history_id="historyid123", **kwds)
+
+
+SHA256_HASHES = [{"hash_function": "SHA-256", "hash_value": SHA256}]
+SHA256_MIRROR_URL = f"{MIRROR}sha256/{SHA256[:2]}/{SHA256}"
+
+
+@responses.activate
+def test_stage_in_fetches_from_mirror(tmp_path):
+    responses.add(responses.HEAD, SHA256_MIRROR_URL, status=200)
+    job = {
+        "input": _file(hashes=SHA256_HASHES),
+        "pairs": {
+            "class": "Collection",
+            "collection_type": "list:paired",
+            "elements": [{"identifier": "sample1", "elements": [_file(identifier="forward", hashes=SHA256_HASHES)]}],
+        },
+    }
+    galaxy = FakeGalaxy()
+    _stage(tmp_path, job, galaxy, test_data_mirror=(MIRROR,))
+    # same name and hashes as without a mirror, so Galaxy verifies the mirror copy
+    assert galaxy.fetched == [
+        (SHA256_MIRROR_URL, "reads.fastq.gz?download=1", SHA256_HASHES),
+        (SHA256_MIRROR_URL, "reads.fastq.gz?download=1", SHA256_HASHES),
+    ]
+
+
+@responses.activate
+def test_stage_in_fetches_from_origin_without_mirror_copy(tmp_path):
+    responses.add(responses.HEAD, SHA256_MIRROR_URL, status=404)
+    galaxy = FakeGalaxy()
+    _stage(tmp_path, {"input": _file(hashes=SHA256_HASHES)}, galaxy, test_data_mirror=(MIRROR,))
+    assert galaxy.fetched == [(ORIGINAL, "reads.fastq.gz?download=1", SHA256_HASHES)]
+
+
+def test_stage_in_without_mirror_fetches_from_origin(tmp_path):
+    galaxy = FakeGalaxy()
+    _stage(tmp_path, {"input": _file(hashes=SHA256_HASHES)}, galaxy)
+    assert galaxy.fetched == [(ORIGINAL, "reads.fastq.gz?download=1", SHA256_HASHES)]
 
 
 def test_stage_in_without_fetch_api_does_not_use_mirror(tmp_path):
-    # the legacy upload API does not send hashes, so Galaxy would not verify a mirror copy
-    hash_mirrors.cache_clear()
-    job_path = tmp_path / "job.yml"
-    job_path.write_text(yaml.safe_dump({"input": _file(hashes=[{"hash_function": "SHA-256", "hash_value": SHA256}])}))
-    runnable = Runnable(os.path.join(TEST_DATA_DIR, "wf2.ga"), RunnableType.galaxy_workflow)
-    with mock.patch("planemo.galaxy.activity.PlanemoStagingInterface") as staging_interface:
-        staging_interface.return_value.use_fetch_api = False
-        staging_interface.return_value.stage.return_value = ({}, [])
-        stage_in(
-            create_test_context(),
-            runnable,
-            mock.MagicMock(),
-            str(job_path),
-            history_id="historyid123",
-            test_data_mirror=(MIRROR,),
-        )
-    assert staging_interface.return_value.stage.call_args.kwargs["job_path"] == str(job_path)
-
-
-def test_stage_in_without_mirror_passes_job_path(tmp_path):
-    job_path = tmp_path / "job.yml"
-    job_path.write_text(yaml.safe_dump({"input": _file()}))
-    runnable = Runnable(os.path.join(TEST_DATA_DIR, "wf2.ga"), RunnableType.galaxy_workflow)
-    with mock.patch("planemo.galaxy.activity.PlanemoStagingInterface") as staging_interface:
-        staging_interface.return_value.stage.return_value = ({}, [])
-        stage_in(create_test_context(), runnable, mock.MagicMock(), str(job_path), history_id="historyid123")
-    assert staging_interface.return_value.stage.call_args.kwargs["job_path"] == str(job_path)
+    # the legacy upload API used before Galaxy 20.09 does not send hashes, so Galaxy
+    # would not verify a mirror copy; no request may reach the mirror
+    galaxy = FakeGalaxy(version_major="20.05")
+    with responses.RequestsMock() as mirror:
+        _stage(tmp_path, {"input": _file(hashes=SHA256_HASHES)}, galaxy, test_data_mirror=(MIRROR,))
+        assert len(mirror.calls) == 0
+    assert [upload["inputs"]["files_0|url_paste"] for upload in galaxy.uploads] == [ORIGINAL]

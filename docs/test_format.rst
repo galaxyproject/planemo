@@ -93,6 +93,25 @@ paths relative to the artifact and test directory) or ``location`` (which should
 examples above demonstrate using both paths relative to the tool file and test data published
 to `Zenodo <https://zenodo.org/>`__.
 
+A remote input can also declare the hashes of its content, which Galaxy checks after downloading
+the file:
+
+.. code-block:: yaml
+
+    wildtype.fna:
+      class: File
+      location: https://zenodo.org/record/582600/files/wildtype.fna
+      hashes:
+        - hash_function: SHA-1
+          hash_value: 4d6e8fb0112d0b333eb59c488ed65828d47ac97d
+
+Inputs that declare ``hashes`` can be fetched from a mirror instead of their ``location`` with
+``--test_data_mirror`` (or the ``PLANEMO_TEST_DATA_MIRROR`` environment variable). The mirror
+serves each file at ``<mirror>/<md5|sha1|sha256|sha512>/<first 2 hex chars of hash>/<hash>``,
+for example under ``https://depot.galaxyproject.org/iwc-test-data/``. Planemo uses the mirror copy
+when the mirror has one, and the original ``location`` otherwise. Galaxy still checks the declared
+hashes, so the mirror does not need to be trusted.
+
 Embedded job objects result in cleaner test suites that are simpler to read. One advantage of
 instead using external job input files is that the job object can be reused to invoke the
 runnable artifact outside the context of testing with ``planemo run``.
