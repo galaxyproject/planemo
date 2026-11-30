@@ -14,11 +14,11 @@ from xml.etree.ElementTree import (
     ElementTree,
 )
 
-import requests
 import yaml
 from bioblend.toolshed import ToolShedInstance
 from galaxy.tool_util.deps import conda_util
 from galaxy.tool_util.version import parse_version
+from galaxy.util.requests import RetrySession
 from packaging.version import Version
 
 import planemo.conda
@@ -129,16 +129,18 @@ def check_anaconda_api(package_name: str, channels: list[str]) -> str:
     (not e.g. ``broken``) and built for linux-64 or noarch.
     """
     versions: list[str] = []
-    for channel in filter(None, (c.strip() for c in channels)):
-        r = requests.get(f"https://api.anaconda.org/package/{channel}/{package_name.lower()}", timeout=60)
-        if r.status_code == 404:
-            continue
-        r.raise_for_status()
-        versions.extend(
-            f["version"]
-            for f in r.json()["files"]
-            if "main" in f["labels"] and f["attrs"].get("subdir") in ("linux-64", "noarch")
-        )
+    # the Anaconda API sometimes answers with a 5xx error page
+    with RetrySession(status_forcelist=[429, 500, 502, 503, 504]) as session:
+        for channel in filter(None, (c.strip() for c in channels)):
+            r = session.get(f"https://api.anaconda.org/package/{channel}/{package_name.lower()}", timeout=60)
+            if r.status_code == 404:
+                continue
+            r.raise_for_status()
+            versions.extend(
+                f["version"]
+                for f in r.json()["files"]
+                if "main" in f["labels"] and f["attrs"].get("subdir") in ("linux-64", "noarch")
+            )
     if not versions:
         raise Exception(f"No conda package found for {package_name}")
     return max(versions, key=parse_version)
