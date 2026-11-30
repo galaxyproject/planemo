@@ -6,8 +6,8 @@ from typing import (
     TYPE_CHECKING,
 )
 
-import requests
 from galaxy.tool_util.lint import Linter
+from galaxy.util import requests
 
 from planemo.lint import REQUEST_TIMEOUT
 from planemo.linters.util import cached_lint_result
@@ -48,7 +48,7 @@ def _doi_checks(tool_source: "ToolSource") -> list[DoiCheck]:
             try:
                 response = requests.get(url, timeout=REQUEST_TIMEOUT)
                 checks.append(DoiCheck(citation, publication_id, doiless_publication_id, response.status_code, None))
-            except requests.RequestException as exc:
+            except requests.exceptions.RequestException as exc:
                 checks.append(DoiCheck(citation, publication_id, doiless_publication_id, None, str(exc)))
         return checks
 

@@ -74,7 +74,7 @@ def test_doi_linter_reports_request_failures_without_crashing():
 
     with mock.patch(
         "planemo.linters.doi.requests.get",
-        side_effect=doi.requests.ConnectionError("offline"),
+        side_effect=doi.requests.exceptions.ConnectionError("offline"),
     ) as get:
         lint_tool_source_with_modules(lint_ctx, tool_source, [doi])
 

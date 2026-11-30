@@ -7,8 +7,8 @@ import re
 import shutil
 
 import oyaml as yaml
-import requests
 from bioblend.galaxy import GalaxyInstance
+from galaxy.util import requests
 
 from planemo import templates
 from planemo.engine import (
