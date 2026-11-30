@@ -62,7 +62,7 @@ def install_prebuilt_client_option():
         "galaxy_install_prebuilt_client",
         is_flag=True,
         default=True,
-        help=("Install a pre-built client from npm. Turn this off you need access to visualizations."),
+        help=("Install a prebuilt Galaxy client (from PyPI since Galaxy 26.1, from npm in earlier versions). Turn this off you need access to visualizations."),
     )
 
 
