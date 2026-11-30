@@ -12,14 +12,7 @@ trusted. The mirror must be reachable from Galaxy, not just from planemo.
 import functools
 import os
 import re
-from typing import (
-    Any,
-    Dict,
-    List,
-    Optional,
-    Set,
-    Tuple,
-)
+from typing import Any
 
 import requests
 
@@ -40,14 +33,14 @@ TIMEOUT = (3, 10)
 class HashMirrors:
     """Look up remote files on mirrors by the hashes declared for them."""
 
-    def __init__(self, mirrors: List[str], session: Optional[requests.Session] = None) -> None:
+    def __init__(self, mirrors: list[str], session: requests.Session | None = None) -> None:
         self.mirrors = [mirror if mirror.endswith("/") else f"{mirror}/" for mirror in mirrors]
         self.session = session or requests.Session()
-        self._available: Dict[str, bool] = {}
+        self._available: dict[str, bool] = {}
         # mirrors that could not be reached, not asked again
-        self._unreachable: Set[str] = set()
+        self._unreachable: set[str] = set()
 
-    def mirror_url(self, hashes: List[Dict[str, Any]]) -> Optional[str]:
+    def mirror_url(self, hashes: list[dict[str, Any]]) -> str | None:
         """Return the URL of a mirror copy of the file with ``hashes``, or None if no mirror has one."""
         declared = {
             entry.get("hash_function"): str(entry.get("hash_value")).lower()
@@ -78,7 +71,7 @@ class HashMirrors:
                 return False
         return self._available[url]
 
-    def rewrite_job(self, job: Dict[str, Any]) -> int:
+    def rewrite_job(self, job: dict[str, Any]) -> int:
         """Point remote files in ``job`` at mirror copies, returning how many were rewritten.
 
         The walk follows galaxy-tool-util's ``galactic_job_json``, so that only Files it
@@ -101,7 +94,7 @@ class HashMirrors:
                 rewritten += self._rewrite_file(value)
         return rewritten
 
-    def _rewrite_elements(self, collection: Dict[str, Any], collection_type: str) -> int:
+    def _rewrite_elements(self, collection: dict[str, Any], collection_type: str) -> int:
         elements = collection.get("elements")
         if not isinstance(elements, list):
             return 0
@@ -137,7 +130,7 @@ def _is_class(value: Any, cls: str) -> bool:
     return isinstance(value, dict) and value.get("class") == cls
 
 
-@functools.lru_cache(maxsize=None)
-def hash_mirrors(mirrors: Tuple[str, ...]) -> HashMirrors:
+@functools.cache
+def hash_mirrors(mirrors: tuple[str, ...]) -> HashMirrors:
     """Return a :class:`HashMirrors` shared by all jobs staged by this process."""
     return HashMirrors(list(mirrors))

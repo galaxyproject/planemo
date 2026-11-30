@@ -496,7 +496,7 @@ def stage_in(
             upload_progress,
             deadline=deadline,
         )
-        job_kwds: Dict[str, Any] = {"job_path": job_path}
+        job_kwds: dict[str, Any] = {"job_path": job_path}
         test_data_mirrors = kwds.get("test_data_mirror")
         # only the fetch API sends declared hashes to Galaxy, which then verifies mirror copies
         if test_data_mirrors and job_path is not None and psi.use_fetch_api:
