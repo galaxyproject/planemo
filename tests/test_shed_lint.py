@@ -332,13 +332,16 @@ class ShedLintTestCase(CliTestCase):
                 ["shed_lint", "--fail_level", "warn", "--skip", "shed_remote_repository_url"],
                 exit_code=0,
             )
-            assert "data table 'test_table'" not in result.output
+            assert "tool-data/test_table.loc.sample matches the 3 column(s) of data table 'test_table'" in result.output
+            assert "test-data/test_table.loc matches the 3 column(s) of data table 'test_table'" in result.output
 
     def test_tool_data_tables_too_few_fields_is_error(self):
         # Galaxy skips lines with fewer fields than columns, e.g. a stray
         # character or values separated by spaces instead of TABs.
         with self._isolate_repo("single_tool") as f:
-            _write_data_table_repo(f, ["hg38 Human_hg38 /data/hg38.len", "s", "dm6,Fly dm6,/data/dm6.len"], [])
+            _write_data_table_repo(
+                f, ["hg38 Human_hg38 /data/hg38.len", "s", "dm6,Fly dm6,/data/dm6.len", "hg19\tHuman hg19"], []
+            )
             result = self._check_exit_code(
                 ["shed_lint", "--fail_level", "error", "--skip", "shed_remote_repository_url"],
                 exit_code=1,
@@ -348,6 +351,11 @@ class ShedLintTestCase(CliTestCase):
             assert "tool-data/test_table.loc.sample line 7 has 1 TAB-separated field(s)" in result.output
             assert "tool-data/test_table.loc.sample line 8 has 1 TAB-separated field(s)" in result.output
             assert "separated by commas instead of TABs" in result.output
+            # The line uses TABs and just misses a field: no separator hint.
+            assert (
+                "tool-data/test_table.loc.sample line 9 has 2 TAB-separated field(s), "
+                "data table 'test_table' has 3 column(s); Galaxy will skip this line.\n"
+            ) in result.output
 
     def test_tool_data_tables_extra_fields_is_error(self):
         # Repeated TABs used for alignment load as empty, shifted values.
@@ -359,6 +367,69 @@ class ShedLintTestCase(CliTestCase):
             )
             assert "test-data/test_table.loc line 1 has 6 TAB-separated field(s)" in result.output
 
+    def test_tool_data_tables_trailing_separator_is_warning(self):
+        # Galaxy ignores empty fields after the last column.
+        with self._isolate_repo("single_tool") as f:
+            _write_data_table_repo(f, ["hg38\tHuman hg38\t/data/hg38.len\t"], [])
+            result = self._check_exit_code(
+                ["shed_lint", "--fail_level", "error", "--skip", "shed_remote_repository_url"],
+                exit_code=0,
+            )
+            assert "WARNING: tool-data/test_table.loc.sample line 6 has 4 TAB-separated field(s)" in result.output
+            assert "the extra fields at the end are empty (trailing TAB?)" in result.output
+            self._check_exit_code(
+                ["shed_lint", "--fail_level", "warn", "--skip", "shed_remote_repository_url"],
+                exit_code=1,
+            )
+
+    def test_tool_data_tables_column_elements_and_separator(self):
+        with self._isolate_repo("single_tool") as f:
+            _write_data_table_repo(
+                f,
+                ["hg38|Human hg38|/data/hg38.len", "hg19|/data/hg19.len", "dm6\tFly dm6\t/data/dm6.len"],
+                [],
+                columns='<column name="value" index="0" /><column name="len_path" index="2" />',
+                separator="|",
+            )
+            result = self._check_exit_code(
+                ["shed_lint", "--fail_level", "error", "--skip", "shed_remote_repository_url"],
+                exit_code=1,
+            )
+            assert "line 6 has" not in result.output
+            assert "tool-data/test_table.loc.sample line 7 has 2 '|'-separated field(s)" in result.output
+            assert "tool-data/test_table.loc.sample line 8 has 1 '|'-separated field(s)" in result.output
+            assert "separated by TABs instead of '|'s" in result.output
+
+    def test_tool_data_tables_empty_column_name_counts(self):
+        # Like Galaxy, an empty name in <columns> still takes up a column.
+        with self._isolate_repo("single_tool") as f:
+            _write_data_table_repo(
+                f, ["hg38\tHuman hg38\t/data/hg38.len"], [], columns="<columns>value, name, len_path,</columns>"
+            )
+            result = self._check_exit_code(
+                ["shed_lint", "--fail_level", "error", "--skip", "shed_remote_repository_url"],
+                exit_code=1,
+            )
+            assert "line 6 has 3 TAB-separated field(s), data table 'test_table' has 4 column(s)" in result.output
+
+    def test_tool_data_tables_loc_sample_outside_tool_data(self):
+        # Galaxy installs .loc.sample files from anywhere in the repository.
+        with self._isolate_repo("single_tool") as f:
+            _write_data_table_repo(f, ["s"], [], sample_dir=".")
+            result = self._check_exit_code(
+                ["shed_lint", "--fail_level", "error", "--skip", "shed_remote_repository_url"],
+                exit_code=1,
+            )
+            assert "ERROR: test_table.loc.sample line 6 has 1 TAB-separated field(s)" in result.output
+
+    def test_tool_data_tables_reported_once_per_directory(self):
+        # A suite .shed.yml gives several repositories that share the files.
+        with self._isolate_repo("multi_repos_flat_flag_suite") as f:
+            _write_data_table_repo(f, ["s"], [])
+            result = self._check_exit_code(["shed_lint", "--skip", "shed_remote_repository_url"], exit_code=1)
+            assert result.output.count("Linting repository") == 3
+            assert result.output.count("tool-data/test_table.loc.sample line 6") == 1
+
     def test_tool_data_tables_skip(self):
         with self._isolate_repo("single_tool") as f:
             _write_data_table_repo(f, ["s"], [])
@@ -368,11 +439,19 @@ class ShedLintTestCase(CliTestCase):
             )
 
 
-def _write_data_table_repo(path, sample_lines, test_lines):
+def _write_data_table_repo(
+    path,
+    sample_lines,
+    test_lines,
+    columns="<columns>value, name, len_path</columns>",
+    separator=None,
+    sample_dir="tool-data",
+):
     """Add a 3-column data table with a .loc.sample and a test .loc to a repository."""
-    table = """<tables>
-    <table name="test_table" comment_char="#">
-        <columns>value, name, len_path</columns>
+    separator_attribute = f' separator="{separator}"' if separator else ""
+    table = f"""<tables>
+    <table name="test_table" comment_char="#"{separator_attribute}>
+        {columns}
         <file path="%s" />
     </table>
 </tables>
@@ -381,9 +460,9 @@ def _write_data_table_repo(path, sample_lines, test_lines):
         fh.write(table % "tool-data/test_table.loc")
     with open(join(path, "tool_data_table_conf.xml.test"), "w") as fh:
         fh.write(table % "${__HERE__}/test-data/test_table.loc")
-    os.makedirs(join(path, "tool-data"), exist_ok=True)
+    os.makedirs(join(path, sample_dir), exist_ok=True)
     header = "#This is a sample file.\n#\n#<value>\t\t<name>\t\t<len_path>\n#\n#\n"
-    with open(join(path, "tool-data", "test_table.loc.sample"), "w") as fh:
+    with open(join(path, sample_dir, "test_table.loc.sample"), "w") as fh:
         fh.write(header + "".join(f"{line}\n" for line in sample_lines))
     with open(join(path, "test-data", "test_table.loc"), "w") as fh:
         fh.write("".join(f"{line}\n" for line in test_lines))
