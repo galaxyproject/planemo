@@ -32,6 +32,20 @@ class ShedUploadTestCase(CliShedTestCase):
             self._check_exit_code(upload_command)
             assert_exists(join(f, "shed_upload.tar.gz"))
 
+    def test_tar_only_without_shed_target(self):
+        # ``--tar_only`` builds the tarball offline and should not require a
+        # ``--shed_target`` (see issue #410).
+        with self._isolate_repo("single_tool") as f:
+            upload_command = ["shed_upload", "--tar_only"]
+            self._check_exit_code(upload_command)
+            assert_exists(join(f, "shed_upload.tar.gz"))
+
+    def test_upload_requires_shed_target(self):
+        # Without ``--tar_only`` a shed target is still mandatory.
+        with self._isolate_repo("single_tool"):
+            upload_command = ["shed_upload"]
+            self._check_exit_code(upload_command, exit_code=2)
+
     def test_upload_not_exists(self):
         with self._isolate_repo("single_tool"):
             upload_command = ["shed_upload"]

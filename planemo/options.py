@@ -1278,7 +1278,13 @@ def shed_name_option():
 
 
 def validate_shed_target_callback(ctx, param, value):
-    if value is None:
+    # ``--tar_only`` builds the tarball entirely offline and never contacts a
+    # tool shed, so a target is not required in that case (see issue #410).
+    tar_only = False
+    params = getattr(ctx, "params", None) or {}
+    if isinstance(params, dict):
+        tar_only = bool(params.get("tar_only"))
+    if value is None and not tar_only:
         ctx.fail("default_shed_target set to None, must specify a value for --shed_target to run this command.")
     return value
 
