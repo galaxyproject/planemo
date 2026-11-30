@@ -184,12 +184,15 @@ def test_check_anaconda_api_not_found():
 
 
 def test_get_requirements_strips_names():
-    xml_tree = parse_xml_string("""<tool><requirements>
+    xml_tree = parse_xml_string(
+        """<tool><requirements>
             <requirement type="package" version="@TOOL_VERSION@">
                 pharokka
             </requirement>
             <requirement type="package" version="1.35"> tar </requirement>
-        </requirements></tool>""").getroottree()
+        </requirements></tool>""",
+        strip_whitespace=False,
+    ).getroottree()
     requirements, main_req = get_requirements(xml_tree)
     assert main_req == "pharokka"
     assert list(requirements) == ["tar"]

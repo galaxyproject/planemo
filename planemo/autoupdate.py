@@ -18,6 +18,7 @@ import yaml
 from bioblend.toolshed import ToolShedInstance
 from galaxy.tool_util.deps import conda_util
 from galaxy.tool_util.version import parse_version
+from galaxy.util import listify
 from galaxy.util.requests import RetrySession
 from packaging.version import Version
 
@@ -112,7 +113,7 @@ def check_conda(package_name: str, ctx: "PlanemoCliContext", **kwds) -> str:
     """
     conda_context = planemo.conda.build_conda_context(ctx, **kwds)
     if not conda_context.is_conda_installed():
-        return check_anaconda_api(package_name, kwds.get("conda_ensure_channels", "").split(","))
+        return check_anaconda_api(package_name, listify(kwds.get("conda_ensure_channels")))
 
     target = conda_util.CondaTarget(package_name)
     best_search_results = conda_util.best_search_result(target, conda_context=conda_context)
@@ -129,8 +130,9 @@ def check_anaconda_api(package_name: str, channels: list[str]) -> str:
     (not e.g. ``broken``) and built for linux-64 or noarch.
     """
     versions: list[str] = []
-    # the Anaconda API sometimes answers with a 5xx error page
-    with RetrySession(status_forcelist=[429, 500, 502, 503, 504]) as session:
+    # the Anaconda API sometimes answers with a 5xx error page; don't wait on long Retry-After values
+    with RetrySession(status_forcelist=[429, 500, 502, 503, 504], respect_retry_after_header=False) as session:
+        # shortcut: only plain anaconda.org channel names work, URL or /label/ channels give 404 and are skipped
         for channel in filter(None, (c.strip() for c in channels)):
             r = session.get(f"https://api.anaconda.org/package/{channel}/{package_name.lower()}", timeout=60)
             if r.status_code == 404:
