@@ -131,6 +131,12 @@ You also need to specify the server URL and your API key, as Galaxy invocation I
 only unique to a particular server. You can obtain the invocation ID from
 ``<GALAXY SERVER URL>/workflows/invocations``.
 
+To debug a failed invocation, add ``--allow_missing_test_data`` to the command.
+Planemo downloads the data currently available and writes a draft test YAML with
+the downloaded fixtures. If it skips any data, it lists those items and exits
+with status 1 after writing the YAML. Supply any missing inputs and expected
+outputs you need before running the draft test.
+
 Publishing
 ----------
 
