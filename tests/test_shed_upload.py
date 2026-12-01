@@ -226,6 +226,43 @@ class ShedUploadTestCase(CliShedTestCase):
                 macro_contents = macro_f.read()
                 assert macro_contents.startswith("<macros>")
 
+    def test_tar_with_directory_symlink(self):
+        with self._isolate_repo("single_tool") as f:
+            store = join(f, "test-data", "examples", "store.zarr")
+            os.makedirs(join(store, "0"))
+            with open(join(store, ".zattrs"), "w") as attrs_f:
+                attrs_f.write("{}")
+            with open(join(store, "0", "0"), "w") as chunk_f:
+                chunk_f.write("chunk")
+            os.symlink(join("examples", "store.zarr"), join(f, "test-data", "alias.zarr"))
+            upload_command = ["shed_upload", "--tar_only"]
+            upload_command.extend(self._shed_args())
+            self._check_exit_code(upload_command)
+            target = self._check_tar(
+                f,
+                "shed_upload.tar.gz",
+                contains=[
+                    "test-data/alias.zarr/.zattrs",
+                    "test-data/alias.zarr/0/0",
+                    "test-data/examples/store.zarr/0/0",
+                ],
+            )
+            with open(join(target, "test-data", "alias.zarr", "0", "0")) as chunk_f:
+                assert chunk_f.read() == "chunk"
+
+    def test_tar_with_directory_symlink_cycle(self):
+        with self._isolate_repo("single_tool") as f:
+            os.symlink("..", join(f, "test-data", "loop"))
+            upload_command = ["shed_upload", "--tar_only"]
+            upload_command.extend(self._shed_args())
+            self._check_exit_code(upload_command)
+            self._check_tar(
+                f,
+                "shed_upload.tar.gz",
+                contains=["cat.xml"],
+                not_contains=["test-data/loop/cat.xml"],
+            )
+
     def test_upload_filters_git(self):
         with self._isolate_repo("single_tool") as f:
             mock_git_dir = join(f, ".git")
