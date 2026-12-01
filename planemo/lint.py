@@ -10,12 +10,12 @@ from typing import (
 )
 from urllib.request import urlopen
 
-import requests
 from galaxy.tool_util.lint import LintContext as GalaxyLintContext
 from galaxy.tool_util.lint import (
     Linter,
     LintLevel,
 )
+from galaxy.util import requests
 
 from planemo.io import error
 from planemo.shed import find_urls_for_xml

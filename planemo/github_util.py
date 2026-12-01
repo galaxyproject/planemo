@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 from shutil import copytree
 
-import requests
+from galaxy.util import requests
 
 from planemo import git
 from planemo.io import (

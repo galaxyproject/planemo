@@ -25,12 +25,12 @@ from urllib.parse import (
 if TYPE_CHECKING:
     from bioblend.galaxy import GalaxyInstance
 
-import requests
 import yaml
 from ephemeris import (
     generate_tool_list_from_ga_workflow_files,
     shed_tools,
 )
+from galaxy.util import requests
 
 # Labels lives in a private gxformat2 module; reuse its canonical anonymous/
 # unlabeled predicates rather than re-deriving the sentinel conventions here.
@@ -328,7 +328,7 @@ def fetch_workflow_from_trs(trs_id: str) -> dict[str, Any]:
         except json.JSONDecodeError:
             return yaml.safe_load(content)
 
-    except requests.RequestException as e:
+    except requests.exceptions.RequestException as e:
         raise ValueError(f"Failed to fetch workflow from TRS endpoint {trs_url}: {e}")
 
 
