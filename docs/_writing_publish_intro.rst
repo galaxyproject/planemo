@@ -1,3 +1,5 @@
+.. _publishing-tutorial:
+
 Publishing to the Tool Shed
 ===========================
 
@@ -9,11 +11,9 @@ other Galaxy artifacts. Shed's goal is to make it easy for any Galaxy to install
 Configuring a Tool Shed Account
 -------------------------------
 
-The `planemo <http://planemo.readthedocs.org/en/latest/appliance.html>`__
-appliance comes pre-configured with a local Tool Shed and Planemo is
-configured to talk to it via ``~/.planemo.yml`` configuration file.
-Check out the `publishing docs <http://planemo.readthedocs.org/en/latest/publishing.html>`__
-for information on setting up this file on your development environment.
+Create an account on the `Test Tool Shed <https://testtoolshed.g2.bx.psu.edu/>`__
+and follow the :ref:`publishing guide <shed>` to configure its credentials in
+``~/.planemo.yml``.
 
 Creating a Repository
 ---------------------
@@ -25,12 +25,13 @@ repositories using a special file called ``.shed.yml``.
 
 From a directory containing tools the ``shed_init``
 `command <http://planemo.readthedocs.org/en/latest/commands.html#shed-init-command>`__
-can be used to bootstrap a new ``.shed.yml`` file.
+can be used to bootstrap a new ``.shed.yml`` file. Replace
+``your_username`` with your Test Tool Shed username.
 
 ::
 
     $ planemo shed_init --name=seqtk_seq \
-                        --owner=planemo \
+                        --owner=your_username \
                         --description=seqtk_seq \
                         --long_description="Tool that converts FASTQ to FASTA files using seqtk" \
                         --category="Fastq Manipulation"
@@ -43,7 +44,7 @@ The resulting ``.shed.yml`` file will look something like this:
   description: seqtk_seq
   long_description: Tool that converts FASTQ to FASTA files using seqtk
   name: seqtk_seq
-  owner: planemo
+  owner: your_username
 
 There is not a lot of magic happening here, this file could easily be created
 directly with a text editor - but the command has a ``--help`` to assist you
@@ -57,22 +58,12 @@ This configuration file and shed artifacts can be quickly linted using the follo
 
     $ planemo shed_lint --tools
 
-Once the details in the ``.shed.yml`` are set and it is time to create the remote
-repository and upload artifacts to it - the following two commands can be used
-- the first only needs to be run once and creates the repository based on the
-metadata in ``.shed.yml`` and the second uploads your actual artifacts to it.
+To create a repository from ``.shed.yml`` and upload the tool to the Test Tool
+Shed, run::
 
-::
+    $ planemo shed_create --shed_target testtoolshed
 
-    $ planemo shed_create --shed_target local
-    Repository created
-    cd '/opt/galaxy/tools' && git rev-parse HEAD
-    Repository seqtk_seq updated successfully.
-
-You can now navigate to the local shed (likely at `http://localhost:9009/
-<http://localhost:9009/>`__) and see the repository there.
-Optionally you can login with username ``planemo@test.com``
-and password ``planemo`` but it is not necessary.
+You can now view the repository on the Test Tool Shed.
 
 Updating a Repository
 ---------------------
@@ -81,7 +72,7 @@ In order to push further changes in your local tool development directory
 to the shed you would run the ``shed_update`` command as follows.
 ::
 
-    $ planemo shed_update --shed_target local
+    $ planemo shed_update --shed_target testtoolshed
 
 Serving a Tool from Shed
 ------------------------
@@ -92,7 +83,7 @@ Galaxy using this command.
 
 ::
 
-    $ planemo shed_serve --shed_target local
+    $ planemo shed_serve --shed_target testtoolshed
 
 .. image:: images/seqtk_in_galaxy.png
    :alt: seqtk tool loaded in Galaxy
@@ -115,11 +106,8 @@ following command creates a repository there and populates it with your contents
 
     $ planemo shed_create --shed_target toolshed
 
-The planemo machine isn't preconfigured to allow publishing to the `Main Tool
-Shed <https://toolshed.g2.bx.psu.edu/>`__ so this command will not work here. See the more complete `publishing docs
-<http://planemo.readthedocs.org/en/latest/publishing.html>`__ for full details
-about how to setup Planemo to publish to the Main and Test Tool Shed - the
-process is very similar.
+See the :ref:`publishing guide <shed>` to configure your Main Tool Shed
+credentials before running this command.
 
 .. _Galaxy Tool Shed: https://toolshed.g2.bx.psu.edu/
 .. _Tool Shed Wiki: https://wiki.galaxyproject.org/ToolShed

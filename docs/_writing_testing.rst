@@ -253,8 +253,8 @@ another ``Scoring`` section. Extend the above test case as you go.
 of these parameters are present in the command. Use the ``not_has_text``
 tag to do this (e.g. ``<not_has_text text="-k 20">``).
 
-**Exercise 3:** Publish the bwa-mem to the local Tool Shed following
-the procedure described in the `tutorial <http://planemo.readthedocs.io/en/latest/writing_appliance.html#publishing-to-the-tool-shed>`__.
+**Exercise 3:** Publish the bwa-mem to the Test Tool Shed following
+the procedure described in the :ref:`publishing tutorial <publishing-tutorial>`.
 (Don't forget to alter the commands from the used ``seqtk`` example to ``bwa-mem``.)
 
 *Hint:*
@@ -262,7 +262,7 @@ the procedure described in the `tutorial <http://planemo.readthedocs.io/en/lates
 ::
 
     $ planemo shed_init --name=bwa-bwa \
-                        --owner=planemo \
+                        --owner=your_username \
                         --description=bwa-mem \
                         --long_description="BWA MEM: Long and medium read mapper" \
                         --category="Next Gen Mappers"
