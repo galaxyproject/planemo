@@ -5,6 +5,7 @@ import click
 from planemo import options
 from planemo.cli import command_function
 from planemo.galaxy import profiles
+from planemo.galaxy.job_conf import TPV_SUCCESS_MESSAGE
 from planemo.io import (
     info,
     launch_if_open_flagged,
@@ -25,6 +26,9 @@ def cli(ctx, profile_name, **kwds):
         warn(f"Profile '{profile_name}' does not exist, exiting.")
         pass
 
-    config_path = profiles.initialize_job_config(ctx, profile_name, **kwds)
+    written = profiles.initialize_job_config(ctx, profile_name, **kwds)
+    config_path = written[0]
     info(SUCCESS_MESSAGE % config_path)
+    for tpv_config_path in written[1:]:
+        info(TPV_SUCCESS_MESSAGE % tpv_config_path)
     launch_if_open_flagged(config_path, **kwds)

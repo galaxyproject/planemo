@@ -4,15 +4,17 @@ import os
 import sys
 
 import click
-from gxjobconfinit import (
-    build_job_config,
-    ConfigArgs,
-)
 from gxjobconfinit.generate import DevelopmentContext
 
 from planemo import options
 from planemo.cli import command_function
 from planemo.galaxy.config import get_all_tool_path_from_kwds
+from planemo.galaxy.job_conf import (
+    tpv_config_files_requested,
+    tpv_path_for,
+    TPV_SUCCESS_MESSAGE,
+    write_job_config,
+)
 from planemo.io import (
     info,
     launch_if_open_flagged,
@@ -32,9 +34,13 @@ SUCCESS_MESSAGE = "Wrote configuration template to %s, please open with editor t
 def cli(ctx, uris, **kwds):
     """Initialize an small Galaxy job config file for hosted workflow runs."""
     config_path = "job_conf.yml"
-    if os.path.exists(config_path):
-        warn(f"File '{config_path}' already exists, exiting.")
-        sys.exit(1)
+    paths_to_write = [config_path]
+    if tpv_config_files_requested(kwds):
+        paths_to_write.append(tpv_path_for(config_path))
+    for path_to_write in paths_to_write:
+        if os.path.exists(path_to_write):
+            warn(f"File '{path_to_write}' already exists, exiting.")
+            sys.exit(1)
 
     paths = uris_to_paths(ctx, uris)
     runnables = for_paths(paths)
@@ -43,9 +49,8 @@ def cli(ctx, uris, **kwds):
         kwds.get("test_data", None),
         tool_paths,
     )
-    init_config = ConfigArgs.from_dict(**kwds)
-    job_config = build_job_config(init_config, dev_context)
-    with open(config_path, "w") as f:
-        f.write(job_config)
-        info(SUCCESS_MESSAGE % config_path)
+    written = write_job_config(config_path, kwds, dev_context)
+    info(SUCCESS_MESSAGE % config_path)
+    for tpv_config_path in written[1:]:
+        info(TPV_SUCCESS_MESSAGE % tpv_config_path)
     launch_if_open_flagged(config_path, **kwds)
