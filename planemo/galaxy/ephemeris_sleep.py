@@ -12,8 +12,10 @@ import sys
 import time
 from argparse import ArgumentParser
 
-import requests
-from galaxy.util import unicodify
+from galaxy.util import (
+    requests,
+    unicodify,
+)
 
 try:
     from .common_parser import get_common_args

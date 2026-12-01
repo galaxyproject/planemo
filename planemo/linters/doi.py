@@ -2,14 +2,12 @@
 
 from typing import (
     Any,
-    List,
     NamedTuple,
-    Optional,
     TYPE_CHECKING,
 )
 
-import requests
 from galaxy.tool_util.lint import Linter
+from galaxy.util import requests
 
 from planemo.lint import REQUEST_TIMEOUT
 from planemo.linters.util import cached_lint_result
@@ -23,12 +21,12 @@ class DoiCheck(NamedTuple):
     citation: Any
     publication_id: str
     doiless_publication_id: str
-    status_code: Optional[int]
-    error: Optional[str]
+    status_code: int | None
+    error: str | None
 
 
-def _doi_checks(tool_source: "ToolSource") -> List[DoiCheck]:
-    def calculate() -> List[DoiCheck]:
+def _doi_checks(tool_source: "ToolSource") -> list[DoiCheck]:
+    def calculate() -> list[DoiCheck]:
         tool_xml = getattr(tool_source, "xml_tree", None)
         if not tool_xml:
             return []
@@ -50,7 +48,7 @@ def _doi_checks(tool_source: "ToolSource") -> List[DoiCheck]:
             try:
                 response = requests.get(url, timeout=REQUEST_TIMEOUT)
                 checks.append(DoiCheck(citation, publication_id, doiless_publication_id, response.status_code, None))
-            except requests.RequestException as exc:
+            except requests.exceptions.RequestException as exc:
                 checks.append(DoiCheck(citation, publication_id, doiless_publication_id, None, str(exc)))
         return checks
 

@@ -3,11 +3,13 @@
 import os
 import tempfile
 
-import requests
 from galaxy.tool_util.parser.interface import TestCollectionOutputDef
 from galaxy.tool_util.verify import verify
 from galaxy.tool_util.verify.interactor import verify_collection
-from galaxy.util import unicodify
+from galaxy.util import (
+    requests,
+    unicodify,
+)
 
 
 def check_output(runnable, output_properties, test_properties, **kwds):
