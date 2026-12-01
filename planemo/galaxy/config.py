@@ -27,9 +27,9 @@ from typing import (
 )
 
 import click
-import requests
 from cryptography.fernet import Fernet
 from galaxy.tool_util.deps import docker_util
+from galaxy.util import requests
 from galaxy.util.commands import argv_to_str
 from galaxy.util.wait import wait_on
 from gxjobconfinit.generate import (
