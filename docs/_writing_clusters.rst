@@ -156,10 +156,6 @@ The ``full_network`` destination is a second destination rather than a change of
 is written: a tool asks for it with ``scheduling.require``, and since ``planemo_default``
 does not accept that tag, TPV sends the job to the destination that requires it.
 
-The `Planemo CI action <https://github.com/galaxyproject/planemo-ci-action>`_ looks for a
-``.tpv.conf`` in the root of a tool repository and passes it to ``planemo test``, so a tool
-repository switches the container network of its tests without any further configuration.
-
 TPV is a Galaxy dependency rather than a Planemo one: Galaxy installs
 `total-perspective-vortex`_ into its virtualenv while setting up the instance, because
 ``--tpv`` makes it a conditional requirement of the job configuration. That needs a Galaxy
