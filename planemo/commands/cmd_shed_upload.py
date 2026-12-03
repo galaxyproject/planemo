@@ -19,7 +19,7 @@ tar_path = click.Path(
 
 
 @click.command("shed_upload")
-@options.shed_publish_options()
+@options.shed_publish_options(require_target=False)
 @options.fail_fast_option()
 @options.shed_upload_options()
 @click.option(
@@ -51,6 +51,11 @@ def cli(ctx, paths, **kwds):
         117
 
     """
+
+    if not kwds["tar_only"] and kwds["shed_target"] is None:
+        click.get_current_context().fail(
+            "default_shed_target set to None, must specify a value for --shed_target to run this command."
+        )
 
     def upload(realized_repository):
         return shed.upload_repository(ctx, realized_repository, **kwds)

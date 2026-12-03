@@ -1297,7 +1297,7 @@ def validate_shed_target_callback(ctx, param, value):
     return value
 
 
-def shed_target_option():
+def shed_target_option(require_target=True):
     return planemo_option(
         "-t",
         "--shed_target",
@@ -1306,7 +1306,7 @@ def shed_target_option():
         "or mappings defined ~/.planemo.yml.",
         default=None,
         use_global_config=True,
-        callback=validate_shed_target_callback,
+        callback=validate_shed_target_callback if require_target else None,
     )
 
 
@@ -1400,14 +1400,14 @@ def shed_repo_options():
     )
 
 
-def shed_publish_options():
+def shed_publish_options(require_target=True):
     """Common options for commands that require publishing to a
     a shed.
     """
     return _compose(
         shed_realization_options(),
         shed_repo_options(),
-        shed_target_options(),
+        shed_target_options(require_target=require_target),
     )
 
 
@@ -1422,7 +1422,7 @@ def shed_read_options():
     )
 
 
-def shed_target_options():
+def shed_target_options(require_target=True):
     """Common options for commands that require read-only
     interactions with a shed.
     """
@@ -1431,7 +1431,7 @@ def shed_target_options():
         shed_key_option(),
         shed_key_from_env_option(),
         shed_password_option(),
-        shed_target_option(),
+        shed_target_option(require_target=require_target),
     )
 
 
