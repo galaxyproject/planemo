@@ -1291,9 +1291,12 @@ def shed_name_option():
     return planemo_option("--name", help="Tool Shed repository name (defaults to the inferred tool directory name).")
 
 
+MISSING_SHED_TARGET_MESSAGE = "default_shed_target set to None, must specify a value for --shed_target to run this command."
+
+
 def validate_shed_target_callback(ctx, param, value):
     if value is None:
-        ctx.fail("default_shed_target set to None, must specify a value for --shed_target to run this command.")
+        ctx.fail(MISSING_SHED_TARGET_MESSAGE)
     return value
 
 

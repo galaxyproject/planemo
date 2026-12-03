@@ -53,9 +53,7 @@ def cli(ctx, paths, **kwds):
     """
 
     if not kwds["tar_only"] and kwds["shed_target"] is None:
-        click.get_current_context().fail(
-            "default_shed_target set to None, must specify a value for --shed_target to run this command."
-        )
+        click.get_current_context().fail(options.MISSING_SHED_TARGET_MESSAGE)
 
     def upload(realized_repository):
         return shed.upload_repository(ctx, realized_repository, **kwds)

@@ -12,6 +12,7 @@ from os.path import (
     exists,
     join,
 )
+from unittest.mock import patch
 
 from galaxy.util import unicodify
 
@@ -19,9 +20,23 @@ from planemo.io import shell
 from .test_utils import (
     assert_exists,
     CliShedTestCase,
+    CliTestCase,
     modify_environ,
     TEST_REPOS_DIR,
 )
+
+
+class OfflineShedUploadTestCase(CliTestCase):
+    def test_tar_only_without_shed_target(self):
+        with self._isolate_repo("suite_1") as f:
+            with open(self.planemo_yaml_path, "w") as config:
+                config.write("default_shed_target: null\n")
+            with patch("planemo.shed.get_shed_context", side_effect=AssertionError("offline archive")):
+                self._check_exit_code(["shed_upload", "--tar_only", "--name", "suite_1"])
+            with tarfile.open(join(f, "shed_upload.tar.gz")) as archive:
+                assert "repository_dependencies.xml" in archive.getnames()
+            result = self._check_exit_code(["shed_upload"], exit_code=2)
+            assert "must specify a value for --shed_target" in result.output
 
 
 class ShedUploadTestCase(CliShedTestCase):
