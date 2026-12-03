@@ -476,7 +476,7 @@ class Tutorial:
                     self.tuto_data_lib["items"].append(previous_data_lib)
         save_to_yaml(self.data_lib, self.data_lib_fp)
 
-    def write_hands_on_tutorial(self, add_z_file_links=True):
+    def write_hands_on_tutorial(self, add_z_file_links=True, update_bibliography=True):
         """Write the content of the hands-on tutorial in the corresponding file."""
         if add_z_file_links:
             self.body = templates.render(
@@ -488,8 +488,8 @@ class Tutorial:
         with open(self.tuto_fp, "w") as md:
             md.write(templates.render(TUTO_HAND_ON_TEMPLATE, **{"metadata": metadata, "body": self.body}))
 
-        # create the bibliography file
-        self.write_bibliography()
+        if update_bibliography:
+            self.write_bibliography()
 
     def write_bibliography(self):
         """Write the content of the bibliography file for the tutorial."""

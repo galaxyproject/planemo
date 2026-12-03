@@ -86,7 +86,7 @@ class Training:
 
         # update the metadata
         if update_metadata:
-            self.tuto.write_hands_on_tutorial(add_z_file_links=False)
+            self.tuto.write_hands_on_tutorial(add_z_file_links=False, update_bibliography=False)
 
     def generate_tuto_from_wf(self, ctx):
         """Generate the skeleton of a tutorial from a workflow."""
