@@ -67,11 +67,13 @@ templates_path = ["_templates"]
 
 def _standards_github_url(app, pagename, templatename, context, doctree):
     """Link documentation in the standards submodule to its own repository."""
-    if context.get("display_github") and pagename.startswith("standards/"):
-        path = pagename.removeprefix("standards/") + context["page_source_suffix"]
+    suffix = context.get("page_source_suffix")
+    if context.get("display_github") and pagename.startswith("standards/") and suffix:
+        path = pagename.removeprefix("standards/") + suffix
+        mode = context.get("theme_vcs_pageview_mode") or "blob"
         context["meta"] = {
             **(context.get("meta") or {}),
-            "github_url": f"https://github.com/galaxy-iuc/standards/blob/master/{path}",
+            "github_url": f"https://github.com/galaxy-iuc/standards/{mode}/main/{path}",
         }
 
 
