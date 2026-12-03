@@ -2,17 +2,14 @@
 Building Common Workflow Language Tools
 =======================================
 
-The following links are for the same tutorial describing the basics of how to
-build `Common Workflow Language`_ tools. The first variant is tailored to local
-development environments (e.g. if Planemo has been installed with ``brew`` or ``pip``) and
-the second is for developers using a dedicated Planemo `virtual appliance
-<https://planemo.readthedocs.org/en/latest/appliance.html>`_ (available for
-Docker_, Vagrant_, etc...).
+To build `Common Workflow Language`_ tools locally,
+:doc:`install Planemo with pip or uv <installation>` and follow the tutorial
+below. See :ref:`dependencies_and_conda_cwl` for how to manage tool
+dependencies with Conda.
 
 .. toctree::
 
-   ...using Planemo <writing_cwl_standalone>
-   ...using a Planemo Virtual Appliance <writing_cwl_appliance>
+   writing_cwl_standalone
 
 Additional tutorials include
 
@@ -21,6 +18,3 @@ Additional tutorials include
     Advanced Tool Development Topics <writing_advanced_cwl>
 
 .. _Common Workflow Language: http://www.commonwl.org/
-.. _Galaxy: http://galaxyproject.org/
-.. _Docker: https://www.docker.com/
-.. _Vagrant: https://www.vagrantup.com/

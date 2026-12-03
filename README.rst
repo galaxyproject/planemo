@@ -40,16 +40,9 @@ with pip 7.0 or newer.
     $ pip install planemo
 
 For information on updating Planemo, installing the latest development release,
-or installing Planemo via `Bioconda <https://github.com/bioconda/bioconda-recipes>`__
+or installing Planemo via uv or `Bioconda <https://github.com/bioconda/bioconda-recipes>`__
 - checkout the `installation <http://planemo.readthedocs.io/en/latest/installation.html>`__
 documentation.
-
-Planemo is also available as a `virtual appliance
-<https://planemo.readthedocs.io/en/latest/appliance.html>`_ bundled
-with a preconfigured Galaxy server and set up for Galaxy_ and
-`Common Workflow Language`_ tool development.
-You can choose from open virtualization format (OVA_, .ova) or Docker_
-appliances.
 
 -----------------
 Basics - Galaxy
@@ -209,6 +202,5 @@ scientific workflows. Check out the `Galaxy <http://planemo.readthedocs.io/en/la
 .. _Common Workflow Language: https://www.commonwl.org/
 .. _Commmon Workflow User Guide: http://www.commonwl.org/user_guide/
 .. _Building Common Workflow Language Tools: http://planemo.readthedocs.io/en/latest/writing_cwl_standalone.html
-.. _OVA: https://en.wikipedia.org/wiki/Open_Virtualization_Format
 .. _test format: https://planemo.readthedocs.io/en/latest/test_format.html
 .. _best practices for Galaxy Workflows: https://planemo.readthedocs.io/en/latest/best_practices_workflows.html

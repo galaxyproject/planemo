@@ -7,7 +7,7 @@ through both a fork of Galaxy implementing initial support for CWL tool and [cwl
 
 ## Install Planemo
 
-First install Planemo. Planemo is available for Linux and Mac OS X and can be installed using pip, Conda, or Homebrew and is also available as a virtual appliance for Docker, Vagrant, or VirtualBox. If you have virtualenv and Python installed the following is perhaps the easiest way to get going.
+First install Planemo. Planemo is available for Linux and Mac OS X and can be installed using pip, Conda, or Homebrew. If you have virtualenv and Python installed the following is perhaps the easiest way to get going.
 
 ```
 $ virtualenv planemo-venv; . planemo-venv/bin/activate

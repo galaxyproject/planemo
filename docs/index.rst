@@ -9,7 +9,6 @@ Contents:
    readme
    installation
    configuration
-   appliance
    writing
    writing_cwl
    publishing

@@ -58,9 +58,11 @@ uv_
 
 `uv <https://github.com/astral-sh/uv>`__ is a modern Python package manager that can be used to install Planemo.
 Information on installing uv_ can be found at https://docs.astral.sh/uv/getting-started/installation/.
-Once uv_ has been installed and its environment sourced in your shell, you can install Planemo using the following commands:
+To run Planemo on demand with uv, use::
 
-::
+    $ uvx planemo --help
+
+To install Planemo as a persistent tool, run::
 
     $ uv tool install planemo 
 
