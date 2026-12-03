@@ -65,8 +65,8 @@ class Training:
             if self.kwds["zenodo_link"]:
                 info("The data library and the metadata will be updated with the new Zenodo link")
                 z_link = self.kwds["zenodo_link"]
+                update_metadata = self.tuto.zenodo_link != z_link
                 self.tuto.zenodo_link = z_link
-                update_metadata = True
             else:
                 info("The data library will be extracted using the Zenodo link in the metadata of the tutorial")
                 z_link = self.tuto.zenodo_link
@@ -86,7 +86,7 @@ class Training:
 
         # update the metadata
         if update_metadata:
-            self.tuto.write_hands_on_tutorial(add_z_file_links=False, update_bibliography=False)
+            self.tuto.write_zenodo_link()
 
     def generate_tuto_from_wf(self, ctx):
         """Generate the skeleton of a tutorial from a workflow."""
