@@ -13,6 +13,9 @@ This section is auto-generated from the help text for the planemo command
 **Help**
 
 Format XML files with consistent indentation.
+
+With --recursive, test-data folders below the given paths are skipped.
+
 **Options**::
 
 
