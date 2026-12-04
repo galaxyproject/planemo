@@ -48,6 +48,7 @@ from planemo.runnable_resolve import for_runnable_identifiers
 @options.cwltool_cache_directory_option()
 @options.galaxy_target_options()
 @options.galaxy_config_options()
+@options.test_data_mirror_option()
 @options.test_options()
 @options.engine_options()
 @command_function
