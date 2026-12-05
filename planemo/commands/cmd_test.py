@@ -12,6 +12,11 @@ from planemo.runnable_resolve import for_runnable_identifiers
 @click.command("test")
 @options.optional_tools_arg(multiple=True, allow_uris=True)
 @click.option(
+    "--no_history_cleanup",
+    is_flag=True,
+    help="Keep histories created by embedded Galaxy tool tests for inspection.",
+)
+@click.option(
     "--failed",
     "--lf",
     is_flag=True,
