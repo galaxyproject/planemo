@@ -134,6 +134,7 @@ class GalaxyEngine(BaseEngine, metaclass=abc.ABCMeta):
 
                     verbose = self._ctx.verbose
                     result_index = len(test_results)
+                    self._ctx.log(f"({tool_id}) > Test-{test_index + 1}")
                     try:
                         interactor.verify_tool(
                             tool_id,
