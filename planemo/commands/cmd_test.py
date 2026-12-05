@@ -12,6 +12,11 @@ from planemo.runnable_resolve import for_runnable_identifiers
 @click.command("test")
 @options.optional_tools_arg(multiple=True, allow_uris=True)
 @click.option(
+    "--recursive/--no_recursive",
+    default=True,
+    help="Discover tool wrappers in the subdirectories of each specified directory.",
+)
+@click.option(
     "--failed",
     "--lf",
     is_flag=True,
@@ -55,7 +60,7 @@ def cli(ctx, uris, **kwds):
     """Run specified tool or workflow tests within Galaxy.
 
     All referenced tools (by default all the tools in the current working
-    directory) will be tested and the results quickly summarized.
+    directory and its subdirectories) will be tested and the results quickly summarized.
 
     To run these tests planemo needs a Galaxy instance to utilize, planemo
     will search parent directories to see if any is a Galaxy instance

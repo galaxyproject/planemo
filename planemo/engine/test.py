@@ -7,7 +7,7 @@ from planemo.runnable import for_paths
 def test_runnables(ctx, runnables, original_paths=None, **kwds):
     """Return exit code indicating test or failure."""
     if kwds.get("update_test_data"):
-        non_copied_runnables = for_paths(original_paths)
+        non_copied_runnables = for_paths(original_paths, recursive=kwds.get("recursive", False))
         kwds["test_data_target_dir"] = _find_test_data(non_copied_runnables, **kwds)
     with engine_context(ctx, **kwds) as engine:
         test_data = engine.test(runnables, test_timeout=kwds.get("test_timeout"))

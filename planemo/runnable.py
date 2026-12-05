@@ -184,15 +184,17 @@ def workflow_dir_runnables(path: str) -> list[Runnable]:
     return []
 
 
-def tool_dir_runnables(path: str) -> list[Runnable]:
-    return for_paths(tool_path for tool_path, _ in yield_tool_sources_on_paths(ctx=None, paths=[path]))
+def tool_dir_runnables(path: str, *, recursive: bool = False) -> list[Runnable]:
+    return for_paths(
+        tool_path for tool_path, _ in yield_tool_sources_on_paths(ctx=None, paths=[path], recursive=recursive)
+    )
 
 
-def for_path(path: str) -> Runnable | list[Runnable]:
+def for_path(path: str, *, recursive: bool = False) -> Runnable | list[Runnable]:
     """Produce a class:`Runnable` for supplied path."""
     runnable_type = None
     if os.path.isdir(path):
-        runnable = workflow_dir_runnables(path) or tool_dir_runnables(path)
+        runnable = workflow_dir_runnables(path) or tool_dir_runnables(path, recursive=recursive)
         if runnable:
             return runnable
         runnable_type = RunnableType.directory
@@ -227,11 +229,11 @@ def for_path(path: str) -> Runnable | list[Runnable]:
     return Runnable(path, runnable_type)
 
 
-def for_paths(paths: Iterable[str]) -> list[Runnable]:
+def for_paths(paths: Iterable[str], *, recursive: bool = False) -> list[Runnable]:
     """Return a specialized list of Runnable objects for paths."""
     runnables = []
     for path in paths:
-        runnables_for_path = for_path(path)
+        runnables_for_path = for_path(path, recursive=recursive)
         if isinstance(runnables_for_path, list):
             runnables.extend(runnables_for_path)
         else:
