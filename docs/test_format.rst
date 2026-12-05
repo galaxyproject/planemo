@@ -294,7 +294,10 @@ Tool Shed tools contained in the workflow, if other non-Tool Shed tools are requ
 loaded using ``--extra_tools``.
 
 At the time of this writing, there is a bug in Planemo that requires using the ``--docker_extra_volume``
-option to mount test data into the testing container.
+option to mount test data into the testing container. If a file in ``test-data`` is a symbolic link to another directory,
+pass the absolute path of the directory containing its target to
+``--docker_extra_volume`` as well. The target directory is mounted at the same
+path in the container, so the link can resolve without copying the file.
 
 ``external_galaxy``
 ~~~~~~~~~~~~~~~~~~~~
