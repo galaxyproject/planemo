@@ -17,6 +17,7 @@ from typing import (
 )
 
 import bioblend
+import click
 import yaml
 from bioblend.toolshed import ToolShedInstance
 from galaxy.util import (
@@ -1318,6 +1319,12 @@ class RealizedRepository:
 
     def latest_installable_revision(self, ctx: "PlanemoCliContext", shed_context: ShedContext):
         repository_id = self.find_repository_id(ctx, shed_context)
+        if repository_id is None:
+            raise click.ClickException(
+                f"No published Tool Shed repository found for {self.owner}/{self.name}. "
+                "Check the repository name and owner in .shed.yml and the selected --shed_target. "
+                "To run local unpublished tools, use planemo serve."
+            )
         return latest_installable_revision(shed_context.tsi, repository_id)
 
     def install_args(self, ctx, shed_context):
