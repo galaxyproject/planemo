@@ -559,7 +559,7 @@ def _find_repository_id(ctx, shed_context, name, repo_config, **kwds):
 def _owner(ctx, repo_config, shed_context=None, **kwds):
     owner = kwds.get("owner") or repo_config.get("owner")
     if owner is None:
-        if shed_context is None and "shed_target" in kwds:
+        if shed_context is None and kwds.get("shed_target") is not None and not kwds.get("tar_only"):
             shed_context = get_shed_context(ctx, **kwds)
         if shed_context is not None:
             owner = shed_context.owner()
