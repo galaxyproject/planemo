@@ -45,6 +45,10 @@
 * <details class="rcorners light-red"><summary class="light-red">&#10060; {{ test.id|replace("#","# ") }}</summary><div class="padded">
 
 {%       endif %}
+{%       if test.data.tool_path %}
+    **Wrapper path:** <code>{{ test.data.tool_path|e }}</code>
+
+{%       endif %}
 {%       if test.data.output_problems %}
     **Problems**:
 {%         for problem in test.data.output_problems %}

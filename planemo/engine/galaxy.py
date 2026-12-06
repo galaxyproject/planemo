@@ -124,6 +124,9 @@ class GalaxyEngine(BaseEngine, metaclass=abc.ABCMeta):
                     galaxy_interactor = interactor.GalaxyInteractorApi(**galaxy_interactor_kwds)
 
                     def _register_job_data(job_data):
+                        runnable = test_case.runnable
+                        if not runnable.uri.startswith(GALAXY_TOOLS_PREFIX):
+                            job_data = dict(job_data, tool_path=runnable.path)
                         test_results.append(
                             {
                                 "id": tool_id + "-" + str(test_index),
