@@ -64,6 +64,23 @@ suppress_warnings = ["ref.python"]
 # Add any paths that contain templates here, relative to this directory.
 templates_path = ["_templates"]
 
+
+def _standards_github_url(app, pagename, templatename, context, doctree):
+    """Link documentation in the standards submodule to its own repository."""
+    suffix = context.get("page_source_suffix")
+    if context.get("display_github") and pagename.startswith("standards/") and suffix:
+        path = pagename.removeprefix("standards/") + suffix
+        mode = context.get("theme_vcs_pageview_mode") or "blob"
+        context["meta"] = {
+            **(context.get("meta") or {}),
+            "github_url": f"https://github.com/galaxy-iuc/standards/{mode}/main/{path}",
+        }
+
+
+def setup(app):
+    app.connect("html-page-context", _standards_github_url)
+
+
 # The suffix of source filenames.
 source_suffix = [".rst", ".md"]
 
