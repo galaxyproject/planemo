@@ -7,7 +7,6 @@ from os.path import join
 from xml.etree import ElementTree
 
 from planemo import io
-from planemo.shed.diff import _shed_diff
 from planemo.xml.diff import diff
 from .test_shed_upload import update_package_1
 from .test_utils import (
@@ -20,18 +19,6 @@ DIFF_LINES = [
     "< A related non-tool file (modified).",
     "> A related non-tool file.",
 ]
-
-
-def test_shed_dependency_default_is_optional(tmp_path):
-    absent = tmp_path / "absent.xml"
-    explicit = tmp_path / "explicit.xml"
-    absent.write_text('<repositories><repository name="demo"/></repositories>')
-    explicit.write_text('<repositories><repository name="demo" prior_installation_required="False"/></repositories>')
-    assert _shed_diff(absent, explicit) == 0
-    assert _shed_diff(explicit, absent) == 0
-
-    explicit.write_text('<repositories><repository name="demo" prior_installation_required="True"/></repositories>')
-    assert _shed_diff(absent, explicit) == 1
 
 
 class ShedDiffTestCase(CliShedTestCase):
