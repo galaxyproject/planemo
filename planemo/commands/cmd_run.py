@@ -27,6 +27,7 @@ from planemo.test.results import StructuredData
 @options.enable_cwl_option()
 @options.galaxy_cwl_root_option()
 @options.run_history_tags_option()
+@options.run_on_complete_option()
 @options.run_output_directory_option()
 @options.run_output_json_option()
 @options.run_download_outputs_option()
