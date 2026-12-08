@@ -51,7 +51,7 @@ def for_runnable_identifier(ctx, runnable_identifier, kwds: dict[str, Any]):
     ):
         runnable_identifier = uri_to_path(ctx, runnable_identifier)
     if os.path.exists(runnable_identifier):
-        runnable = for_path(runnable_identifier)
+        runnable = for_path(runnable_identifier, recursive=kwds.get("recursive", False))
     else:  # assume galaxy workflow or tool id
         if "/repos/" in runnable_identifier:
             runnable_identifier = f"{GALAXY_TOOLS_PREFIX}{runnable_identifier}"
