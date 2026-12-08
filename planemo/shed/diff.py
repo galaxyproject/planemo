@@ -50,6 +50,11 @@ def _shed_diff(file_a, file_b, f=sys.stdout):
 def _strip_shed_attributes(xml_element):
     if xml_element.tag == "repository":
         _remove_attribs(xml_element)
+        # The Tool Shed may omit the explicit false default when it writes
+        # repository dependency metadata back out.
+        requirement = xml_element.get("prior_installation_required")
+        if requirement is not None and requirement.lower() == "false":
+            del xml_element.attrib["prior_installation_required"]
     for child in xml_element:
         _strip_shed_attributes(child)
 
