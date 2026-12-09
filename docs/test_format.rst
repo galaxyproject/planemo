@@ -293,8 +293,14 @@ Planemo will automatically detect and load "stock" Galaxy tools used by workflow
 Tool Shed tools contained in the workflow, if other non-Tool Shed tools are required - they can be
 loaded using ``--extra_tools``.
 
-At the time of this writing, there is a bug in Planemo that requires using the ``--docker_extra_volume``
-option to mount test data into the testing container.
+For linked files in ``test-data``, make sure both the link and its destination
+are accessible to the Docker container. For a relative link, mount a directory
+that contains both ``test-data`` and the target using
+``--docker_extra_volume /absolute/path/to/project``. Planemo mounts that
+directory at the same path in the container. Keep the original relative
+layout when setting ``--test_data``, since moving the link by itself changes
+where it points. An absolute link needs the target's absolute path to be
+visible in the container.
 
 ``external_galaxy``
 ~~~~~~~~~~~~~~~~~~~~
