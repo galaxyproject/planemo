@@ -2059,6 +2059,20 @@ def test_output_options():
     )
 
 
+def keep_tool_data_tables_option():
+    return planemo_option(
+        "--keep_tool_data_tables",
+        is_flag=True,
+        default=False,
+        help=(
+            "Keep the records data managers append to the .loc files named in "
+            "tool_data_table_conf files. Those records are reset by default, "
+            "because the data they point at is removed with Planemo's temporary "
+            "Galaxy instance."
+        ),
+    )
+
+
 def test_options():
     return _compose(paste_test_data_paths_option(), test_output_options(), fail_fast_option())
 
