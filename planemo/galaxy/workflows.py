@@ -9,6 +9,7 @@ from collections.abc import (
     Callable,
     Iterator,
 )
+from contextlib import contextmanager
 from functools import lru_cache
 from typing import (
     Any,
@@ -26,6 +27,9 @@ if TYPE_CHECKING:
     from bioblend.galaxy import GalaxyInstance
 
 import yaml
+from bioblend import ConnectionError as BioBlendConnectionError
+from bioblend import TimeoutException
+from bioblend.galaxy.datasets import DatasetStateException
 from ephemeris import (
     generate_tool_list_from_ga_workflow_files,
     shed_tools,
@@ -804,7 +808,9 @@ def output_stubs_for_workflow(workflow_path, **kwds):
     Return output labels and class.
     """
     if kwds.get("from_invocation"):
-        return _job_outputs_template_from_invocation(workflow_path, kwds["galaxy_url"], kwds["galaxy_user_key"])
+        return _job_outputs_template_from_invocation(
+            workflow_path, kwds["galaxy_url"], kwds["galaxy_user_key"], kwds.get("missing_test_data")
+        )
     outputs = {}
     for label in output_labels(workflow_path):
         if not Labels.is_anonymous_output_label(label):
@@ -819,7 +825,9 @@ def job_template(workflow_path, **kwds):
     run the workflow.
     """
     if kwds.get("from_invocation"):
-        return _job_inputs_template_from_invocation(workflow_path, kwds["galaxy_url"], kwds["galaxy_user_key"])
+        return _job_inputs_template_from_invocation(
+            workflow_path, kwds["galaxy_url"], kwds["galaxy_user_key"], kwds.get("missing_test_data")
+        )
 
     template = {}
     for required_input_step in required_input_steps(workflow_path):
@@ -1085,11 +1093,43 @@ def get_workflow_from_invocation_id(invocation_id, galaxy_url, galaxy_api_key):
     return workflow_name
 
 
+@contextmanager
+def _skip_unavailable_invocation_data(missing_test_data: list[str] | None, label: str, data_id: str):
+    """Record an unavailable dataset or collection when partial test data was requested."""
+    try:
+        yield
+    except (
+        BioBlendConnectionError,
+        DatasetStateException,
+        TimeoutException,
+        requests.exceptions.RequestException,
+    ) as e:
+        if missing_test_data is None:
+            raise
+        # HTTP exceptions can include the request URL and its API key.
+        reason = str(e) if isinstance(e, (DatasetStateException, TimeoutException)) else type(e).__name__
+        missing_test_data.append(f"{label} (Galaxy ID {data_id}) — {reason}")
+
+
+def _download_invocation_dataset(download_function: Callable, dataset_id: str, path: str, allow_missing: bool):
+    """In partial mode, check readiness once and install only complete downloads."""
+    if not allow_missing:
+        download_function(dataset_id, use_default_filename=False, file_path=path)
+        return
+
+    # Preserve existing fixtures if a download fails partway through.
+    with tempfile.TemporaryDirectory(dir=os.path.dirname(path)) as tmpdir:
+        staged_path = os.path.join(tmpdir, os.path.basename(path))
+        download_function(dataset_id, use_default_filename=False, file_path=staged_path, maxwait=0)
+        os.replace(staged_path, path)
+
+
 def _elements_to_test_def(
     elements: list[dict[str, Any]],
     test_data_base_path: str,
     download_function: Callable,
     definition_style: str = "input",
+    missing_test_data: list[str] | None = None,
 ):
     element_test_def = []
     output_element_test_def = {}
@@ -1102,6 +1142,7 @@ def _elements_to_test_def(
                 test_data_base_path,
                 download_function,
                 definition_style=definition_style,
+                missing_test_data=missing_test_data,
             )
             test_def = {}
             if definition_style == "input":
@@ -1115,78 +1156,85 @@ def _elements_to_test_def(
         elif element["element_type"] == "hda":
             ext = element["object"]["file_ext"]
             path = f"{test_data_base_path}_{element['element_identifier']}.{ext}"
-            download_function(
-                element["object"]["id"],
-                use_default_filename=False,
-                file_path=path,
-            )
-            if definition_style == "input":
-                test_def = {
-                    "class": "File",
-                    "identifier": element["element_identifier"],
-                    "path": path,
-                }
-                element_test_def.append(test_def)
-            else:
-                output_element_test_def[element["element_identifier"]] = {"path": path}
+            dataset_id = element["object"]["id"]
+            with _skip_unavailable_invocation_data(missing_test_data, path, dataset_id):
+                _download_invocation_dataset(download_function, dataset_id, path, missing_test_data is not None)
+                if definition_style == "input":
+                    test_def = {
+                        "class": "File",
+                        "identifier": element["element_identifier"],
+                        "path": path,
+                    }
+                    element_test_def.append(test_def)
+                else:
+                    output_element_test_def[element["element_identifier"]] = {"path": path}
     if definition_style == "input":
         return element_test_def
     else:
         return output_element_test_def
 
 
-def _job_inputs_template_from_invocation(invocation_id, galaxy_url, galaxy_api_key):
+def _job_inputs_template_from_invocation(invocation_id, galaxy_url, galaxy_api_key, missing_test_data=None):
     user_gi = gi(url=galaxy_url, key=galaxy_api_key)
     invocation = user_gi.invocations.show_invocation(invocation_id)
     template = {}
     for input_step in invocation["inputs"].values():
-        if input_step["src"] == "hda":
-            ext = user_gi.datasets.show_dataset(input_step["id"])["extension"]
-            user_gi.datasets.download_dataset(
-                input_step["id"], use_default_filename=False, file_path=f"test-data/{input_step['label']}.{ext}"
-            )
-            template[input_step["label"]] = {
-                "class": "File",
-                "path": f"test-data/{input_step['label']}.{ext}",
-                "filetype": ext,
-            }
-        elif input_step["src"] == "hdca":
-            collection = user_gi.dataset_collections.show_dataset_collection(input_step["id"])
-            test_def = {
-                "class": "Collection",
-                "collection_type": collection["collection_type"],
-                "elements": _elements_to_test_def(
-                    collection["elements"],
-                    test_data_base_path=f"test-data/{input_step['label']}",
-                    download_function=user_gi.datasets.download_dataset,
-                ),
-            }
-            template[input_step["label"]] = test_def
+        source = input_step["src"]
+        if source not in {"hda", "hdca"}:
+            continue
+        data_id = input_step["id"]
+        label = input_step["label"]
+        with _skip_unavailable_invocation_data(missing_test_data, f"input {label}", data_id):
+            if source == "hda":
+                ext = user_gi.datasets.show_dataset(data_id)["extension"]
+                path = f"test-data/{label}.{ext}"
+                _download_invocation_dataset(
+                    user_gi.datasets.download_dataset, data_id, path, missing_test_data is not None
+                )
+                template[label] = {"class": "File", "path": path, "filetype": ext}
+            else:
+                collection = user_gi.dataset_collections.show_dataset_collection(data_id)
+                template[label] = {
+                    "class": "Collection",
+                    "collection_type": collection["collection_type"],
+                    "elements": _elements_to_test_def(
+                        collection["elements"],
+                        test_data_base_path=f"test-data/{label}",
+                        download_function=user_gi.datasets.download_dataset,
+                        missing_test_data=missing_test_data,
+                    ),
+                }
     for param, param_step in invocation["input_step_parameters"].items():
         template[param] = param_step["parameter_value"]
 
     return template
 
 
-def _job_outputs_template_from_invocation(invocation_id, galaxy_url, galaxy_api_key):
+def _job_outputs_template_from_invocation(invocation_id, galaxy_url, galaxy_api_key, missing_test_data=None):
     user_gi = gi(url=galaxy_url, key=galaxy_api_key)
     invocation = user_gi.invocations.show_invocation(invocation_id)
     outputs = {}
     for label, output in invocation["outputs"].items():
-        ext = user_gi.datasets.show_dataset(output["id"])["extension"]
-        user_gi.datasets.download_dataset(
-            output["id"], use_default_filename=False, file_path=f"test-data/{label}.{ext}"
-        )
-        outputs[label] = {"path": f"test-data/{label}.{ext}"}
+        data_id = output["id"]
+        with _skip_unavailable_invocation_data(missing_test_data, f"output {label}", data_id):
+            ext = user_gi.datasets.show_dataset(data_id)["extension"]
+            path = f"test-data/{label}.{ext}"
+            _download_invocation_dataset(
+                user_gi.datasets.download_dataset, data_id, path, missing_test_data is not None
+            )
+            outputs[label] = {"path": path}
     for label, output in invocation["output_collections"].items():
-        collection = user_gi.dataset_collections.show_dataset_collection(output["id"])
-        element_tests = _elements_to_test_def(
-            collection["elements"],
-            test_data_base_path=f"test-data/{label}",
-            download_function=user_gi.datasets.download_dataset,
-            definition_style="outputs",
-        )
-        outputs[label] = {"element_tests": element_tests}
+        data_id = output["id"]
+        with _skip_unavailable_invocation_data(missing_test_data, f"output collection {label}", data_id):
+            collection = user_gi.dataset_collections.show_dataset_collection(data_id)
+            element_tests = _elements_to_test_def(
+                collection["elements"],
+                test_data_base_path=f"test-data/{label}",
+                download_function=user_gi.datasets.download_dataset,
+                definition_style="outputs",
+                missing_test_data=missing_test_data,
+            )
+            outputs[label] = {"element_tests": element_tests}
     return outputs
 
 

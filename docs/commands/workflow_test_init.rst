@@ -35,6 +35,9 @@ testing easier.
                                       inputs and parameters defined automatically.
                                       Alternatively, the default is to build
                                       thedescriptions from a provided workflow URI.
+      --allow_missing_test_data       With --from_invocation, write a draft using
+                                      available test data and exit with an error
+                                      if any data was skipped.
       --profile TEXT                  Name of profile (created with the
                                       profile_create command) to use with this
                                       command.

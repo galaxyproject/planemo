@@ -13,7 +13,10 @@ from planemo.galaxy.workflows import (
     new_workflow_associated_path,
     output_stubs_for_workflow,
 )
-from planemo.io import can_write_to_path
+from planemo.io import (
+    can_write_to_path,
+    warn,
+)
 
 
 @click.command("workflow_test_init")
@@ -24,15 +27,27 @@ from planemo.io import can_write_to_path
 @options.galaxy_url_option()
 @options.galaxy_user_key_option()
 @options.from_invocation()
+@click.option(
+    "--allow_missing_test_data",
+    is_flag=True,
+    help="With --from_invocation, write a draft using available test data and exit with an error if any data was skipped.",
+)
 @options.profile_option()
 @command_function
-def cli(ctx, workflow_identifier, output=None, split_test=False, **kwds):
+def cli(ctx, workflow_identifier, output=None, split_test=False, allow_missing_test_data=False, **kwds):
     """Initialize a Galaxy workflow test description for supplied workflow.
 
     Be sure to lint your workflow with ``workflow_lint`` before calling this
     to ensure inputs and outputs comply with best practices that make workflow
     testing easier.
     """
+    missing_test_data: list[str] | None = None
+    if allow_missing_test_data:
+        if not kwds["from_invocation"]:
+            raise click.UsageError("--allow_missing_test_data requires --from_invocation.")
+        missing_test_data = []
+        kwds["missing_test_data"] = missing_test_data
+
     if kwds["from_invocation"]:
         if not os.path.isdir("test-data"):
             ctx.log("Creating test-data directory.")
@@ -70,3 +85,9 @@ def cli(ctx, workflow_identifier, output=None, split_test=False, **kwds):
             yaml.dump(job, f_job, sort_keys=False)
     with open(output, "w") as f:
         yaml.dump(test_description, f, sort_keys=False)
+
+    if missing_test_data:
+        warn(f"Wrote {output} with incomplete invocation test data ({len(missing_test_data)} skipped).")
+        for item in missing_test_data:
+            warn(f"  {item}")
+        ctx.exit(1)
