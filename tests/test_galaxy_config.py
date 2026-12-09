@@ -13,9 +13,11 @@ from click.testing import CliRunner
 from planemo.cli import planemo
 from planemo.config import OptionSource
 from planemo.database.postgres_docker import DockerPostgresDatabaseSource
+from planemo.engine import test as engine_test
 from planemo.galaxy.config import (
     _all_tool_paths,
     _database_connection,
+    _declared_tool_data_table_files,
     _handle_job_config_file,
     _handle_kwd_overrides,
     _handle_mulled_container_kwds,
@@ -27,6 +29,7 @@ from planemo.galaxy.config import (
     DATABASE_LOCATION_TEMPLATE,
     galaxy_config,
     get_refgenie_config,
+    restored_tool_data_tables,
     tail_log_directory,
     write_galaxy_config,
 )
@@ -645,3 +648,159 @@ def test_container_resolvers_config_file_absent_by_default():
     properties = {}
     _handle_kwd_overrides(properties, {})
     assert "container_resolvers_config_file" not in properties
+
+
+class _RecordingContext:
+    """Minimal stand-in for a Planemo CLI context."""
+
+    def __init__(self):
+        self.messages = []
+
+    def log(self, message):
+        self.messages.append(message)
+
+    def vlog(self, message):
+        self.messages.append(message)
+
+
+def _write_data_table_conf(directory, *paths):
+    """Write a tool data table config declaring ``name`` with the given file paths."""
+    directory.mkdir(parents=True, exist_ok=True)
+    file_elements = "".join(f'<file path="{path}" />' for path in paths)
+    conf = directory / "tool_data_table_conf.xml.test"
+    conf.write_text(
+        "<tables>"
+        '<table name="example_data" comment_char="#">'
+        "<columns>value, name, path</columns>"
+        f"{file_elements}"
+        "</table>"
+        "</tables>"
+    )
+    return conf
+
+
+def test_declared_tool_data_table_files_expands_here(tmp_path):
+    conf = _write_data_table_conf(
+        tmp_path / "repository",
+        "${__HERE__}/test-data/example_data.loc",
+    )
+
+    declared = _declared_tool_data_table_files([str(conf)])
+
+    assert declared == [str(tmp_path / "repository" / "test-data" / "example_data.loc")]
+
+
+def test_declared_tool_data_table_files_ignores_paths_galaxy_resolves_itself(tmp_path):
+    conf = _write_data_table_conf(
+        tmp_path / "repository",
+        "tool-data/example_data.loc",
+    )
+    (conf.parent / "tool-data").mkdir()
+    (conf.parent / "tool-data" / "example_data.loc").write_text("")
+
+    declared = _declared_tool_data_table_files([str(conf)])
+
+    assert declared == []
+
+
+def test_declared_tool_data_table_files_ignores_urls(tmp_path):
+    conf = _write_data_table_conf(tmp_path / "repository", "${__HERE__}/test-data/t.loc")
+    file_element = conf.read_text().replace("<file url", "<file")
+    conf.write_text(file_element)
+
+    # The conf has no <file> without a path attribute, so nothing is declared.
+    assert _declared_tool_data_table_files([str(conf)]) == [str(tmp_path / "repository" / "test-data" / "t.loc")]
+
+
+def test_declared_tool_data_table_files_unparseable_config_is_ignored(tmp_path):
+    conf = tmp_path / "tool_data_table_conf.xml.test"
+    conf.write_text("<tables><table name=")
+
+    assert _declared_tool_data_table_files([str(conf)]) == []
+
+
+def test_restored_tool_data_tables_resets_records(tmp_path):
+    conf = _write_data_table_conf(tmp_path / "repository", "${__HERE__}/test-data/example_data.loc")
+    loc = tmp_path / "repository" / "test-data" / "example_data.loc"
+    loc.parent.mkdir(parents=True)
+    original = "# example_data\n"
+    loc.write_text(original)
+    context = _RecordingContext()
+
+    with restored_tool_data_tables(context, [str(conf)]):
+        loc.write_text(f"{original}example1\tExample dataset\t/tmp/galaxy/tool-data/example1/data.txt\n")
+
+    assert loc.read_text() == original
+    assert context.messages == [f"Resetting tool data table file [{loc}]"]
+
+
+def test_restored_tool_data_tables_leaves_untouched_files_alone(tmp_path):
+    conf = _write_data_table_conf(tmp_path / "repository", "${__HERE__}/test-data/example_data.loc")
+    loc = tmp_path / "repository" / "test-data" / "example_data.loc"
+    loc.parent.mkdir(parents=True)
+    loc.write_text("# example_data\n")
+    context = _RecordingContext()
+
+    with restored_tool_data_tables(context, [str(conf)]):
+        pass
+
+    assert context.messages == []
+
+
+def test_restored_tool_data_tables_removes_file_created_by_galaxy(tmp_path):
+    conf = _write_data_table_conf(tmp_path / "repository", "${__HERE__}/test-data/example_data.loc")
+    loc = tmp_path / "repository" / "test-data" / "example_data.loc"
+    context = _RecordingContext()
+
+    with restored_tool_data_tables(context, [str(conf)]):
+        loc.parent.mkdir(parents=True)
+        loc.write_text("example1\tExample dataset\t/tmp/galaxy/tool-data/example1/data.txt\n")
+
+    assert not loc.exists()
+
+
+def test_restored_tool_data_tables_restores_when_test_raises(tmp_path):
+    conf = _write_data_table_conf(tmp_path / "repository", "${__HERE__}/test-data/example_data.loc")
+    loc = tmp_path / "repository" / "test-data" / "example_data.loc"
+    loc.parent.mkdir(parents=True)
+    original = "# example_data\n"
+    loc.write_text(original)
+
+    with pytest.raises(ValueError), restored_tool_data_tables(_RecordingContext(), [str(conf)]):
+        loc.write_text("example1\tExample dataset\t/tmp/galaxy/tool-data/example1/data.txt\n")
+        raise ValueError
+
+    assert loc.read_text() == original
+
+
+def test_restored_tool_data_tables_disabled_keeps_records(tmp_path):
+    conf = _write_data_table_conf(tmp_path / "repository", "${__HERE__}/test-data/example_data.loc")
+    loc = tmp_path / "repository" / "test-data" / "example_data.loc"
+    loc.parent.mkdir(parents=True)
+    loc.write_text("# example_data\n")
+
+    with restored_tool_data_tables(_RecordingContext(), [str(conf)], enabled=False):
+        loc.write_text("example1\tExample dataset\t/tmp/galaxy/tool-data/example1/data.txt\n")
+
+    assert loc.read_text() == "example1\tExample dataset\t/tmp/galaxy/tool-data/example1/data.txt\n"
+
+
+@pytest.mark.parametrize("kwds,expected", [({}, True), ({"keep_tool_data_tables": True}, False)])
+def test_tool_data_tables_are_reset_unless_kept(kwds, expected, monkeypatch):
+    captured = {}
+
+    class _FakeEngine:
+        def test(self, runnables, test_timeout):
+            return mock.Mock()
+
+    @contextlib.contextmanager
+    def fake_engine_context(ctx, **kwds):
+        captured.update(kwds)
+        yield _FakeEngine()
+
+    monkeypatch.setattr(engine_test, "engine_context", fake_engine_context)
+    monkeypatch.setattr(engine_test, "handle_reports_and_summary", lambda ctx, data, kwds=None: 0)
+
+    engine_test.test_runnables(create_test_context(), [], **kwds)
+
+    assert captured["reset_tool_data_tables"] is expected
