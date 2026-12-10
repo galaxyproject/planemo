@@ -49,6 +49,7 @@ from planemo.runnable_resolve import for_runnable_identifiers
 @options.galaxy_target_options()
 @options.galaxy_config_options()
 @options.test_options()
+@options.keep_tool_data_tables_option()
 @options.engine_options()
 @command_function
 def cli(ctx, uris, **kwds):
