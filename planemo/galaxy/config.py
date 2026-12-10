@@ -1526,21 +1526,36 @@ def _find_tool_data_table(runnables, test_data_dir, **kwds) -> list[str] | None:
     if tool_data_table:
         return [os.path.abspath(table_path) for table_path in tool_data_table]
 
-    tool_data_search_path = "."
-    runnables = [r for r in runnables if r.has_path and not r.is_remote_workflow_uri]
-    if len(runnables) > 0:
-        tool_data_search_path = runnables[0].tool_data_search_path
-
     extra_paths = [test_data_dir] if test_data_dir else []
-    tool_data_table = _search_tool_path_for(
-        tool_data_search_path,
-        "tool_data_table_conf.xml.test",
-        extra_paths,
-    ) or _search_tool_path_for(  # if all else fails just use sample
-        tool_data_search_path, "tool_data_table_conf.xml.sample"
-    )
-    if tool_data_table:
-        return [tool_data_table]
+    runnables = [r for r in runnables if r.has_path and not r.is_remote_workflow_uri]
+    # A data manager and the tools consuming its data tables are separate
+    # artifacts, each declaring the tables it touches in its own
+    # tool_data_table_conf.xml file. Galaxy merges repeated table definitions
+    # when it is given several config files, so collect the config file of
+    # every runnable. Otherwise a joint ``planemo test data_manager.xml
+    # tool.xml`` run would only load the .loc files of the first runnable.
+    tool_data_search_paths = [r.tool_data_search_path for r in runnables] or ["."]
+    tool_data_tables: list[str] = []
+    seen: set[str] = set()
+    for tool_data_search_path in tool_data_search_paths:
+        found = _search_tool_path_for(
+            tool_data_search_path,
+            "tool_data_table_conf.xml.test",
+            extra_paths,
+        ) or _search_tool_path_for(  # if all else fails just use sample
+            tool_data_search_path, "tool_data_table_conf.xml.sample"
+        )
+        if not found:
+            continue
+        # Several runnables (e.g. multiple tools of one repository) may resolve
+        # to the same config file, which must only be passed on once.
+        real_path = os.path.realpath(found)
+        if real_path in seen:
+            continue
+        seen.add(real_path)
+        tool_data_tables.append(found)
+    if tool_data_tables:
+        return tool_data_tables
     return None
 
 
