@@ -1,6 +1,7 @@
 """Module provides generic interface to running Galaxy tools and workflows."""
 
 import contextlib
+import inspect
 import os
 import sys
 import tempfile
@@ -15,6 +16,7 @@ from typing import (
 from urllib.parse import urljoin
 
 import bioblend
+import click
 from bioblend.galaxy import GalaxyInstance
 from bioblend.util import attach_file
 
@@ -71,6 +73,7 @@ if TYPE_CHECKING:
     from planemo.runnable import RunnableOutput
 
 DEFAULT_HISTORY_NAME = "CWL Target History"
+BIOBLEND_ON_COMPLETE_VERSION = "1.11.0"
 INFORMAL_PARAMETER_SENTINEL = "<DEPRECATED_PARAMETER_UNSET>"
 ERR_INFORMAL_PARAMETER_IN_JOB = (
     "Job file supplies undeclared workflow parameter(s) %s; declare a parameter input with each label instead."
@@ -303,6 +306,10 @@ def _execute(  # noqa C901
     admin_gi = config.gi
     run_response = None
 
+    on_complete = kwds.get("on_complete")
+    if on_complete and runnable.type in [RunnableType.galaxy_workflow, RunnableType.cwl_workflow]:
+        _require_on_complete_support(user_gi)
+
     start_datetime = datetime.now()
     try:
         job_dict, history_id = stage_in(ctx, runnable, config, job_path, deadline=test_deadline, **kwds)
@@ -350,8 +357,12 @@ def _execute(  # noqa C901
         workflow_id = config.workflow_id_for_runnable(runnable)
         ctx.vlog(f"Found Galaxy workflow ID [{workflow_id}] for URI [{runnable.uri}]")
         replacement_params = _replacement_params_for_invocation(user_gi, workflow_id, history_id, job_dict)
+        invoke_kwds: dict[str, Any] = {}
+        if on_complete:
+            invoke_kwds["on_complete"] = on_complete
         invocation = user_gi.workflows.invoke_workflow(
             workflow_id,
+            **invoke_kwds,
             inputs=job_dict,
             replacement_params=replacement_params or None,
             history_id=history_id,
@@ -403,6 +414,14 @@ def _execute(  # noqa C901
         print(f"Exported invocation {run_response._invocation_id} to {export_path}, format: {export_format}")
 
     return run_response
+
+
+def _require_on_complete_support(user_gi) -> None:
+    if "on_complete" not in inspect.signature(user_gi.workflows.invoke_workflow).parameters:
+        raise click.UsageError(
+            f"--on_complete requires bioblend {BIOBLEND_ON_COMPLETE_VERSION} or later, "
+            f"but bioblend {bioblend.__version__} is installed."
+        )
 
 
 def invocation_to_run_response(

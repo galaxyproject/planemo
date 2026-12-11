@@ -8,6 +8,7 @@ History
 ---------------------
 0.75.49.dev0
 ---------------------
+* Add ``--on_complete`` to ``planemo run`` to pass Galaxy workflow invocation ``on_complete`` actions.
 
 
 ---------------------

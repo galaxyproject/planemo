@@ -222,6 +222,15 @@ Planemo documentation for what can actually be reused.
                                       and if CWL support is merged into Galaxy.
       --tags TEXT                     Comma-separated list of tags to add to the
                                       created history.
+      --on_complete TEXT              Galaxy workflow invocation action to run when
+                                      the invocation completes, as a JSON/YAML
+                                      object with a single key, e.g.
+                                      '{"github_dispatch": {"repository":
+                                      "owner/repo", "event_type": "done"}}', or a
+                                      list of such objects. Prefix a file path with
+                                      @ to read the value from a file. May be
+                                      repeated; actions are combined. Only applies
+                                      to workflows.
       --output_directory, --outdir DIRECTORY
                                       Where to store outputs of a 'run' task.
       --output_json FILE              Where to store JSON dictionary describing
@@ -266,6 +275,13 @@ Planemo documentation for what can actually be reused.
                                       may not be appropriate for production servers
                                       and so this can disabled by calling planemo
                                       with --no_shed_install.
+      --shed_install_timeout INTEGER RANGE
+                                      Seconds to wait for each Galaxy API request
+                                      made while installing Tool Shed repositories
+                                      before treating the install as failed.
+                                      ``shed_test`` also uses it as the limit on
+                                      waiting for all installs to finish. Defaults
+                                      to 3600.  [x>=1]
       --install_tool_dependencies / --no_install_tool_dependencies
                                       Turn on installation of tool dependencies
                                       using classic toolshed packages.
