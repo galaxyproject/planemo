@@ -142,6 +142,7 @@ class GalaxyEngine(BaseEngine, metaclass=abc.ABCMeta):
                             tool_version=tool_version,
                             register_job_data=_register_job_data,
                             maxseconds=test_timeout,
+                            no_history_cleanup=self._kwds.get("no_history_cleanup", False),
                             quiet=not verbose,
                         )
                     except Exception:
