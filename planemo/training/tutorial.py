@@ -30,6 +30,8 @@ from .utils import (
     save_to_yaml,
 )
 
+TUTO_FRONTMATTER = re.compile(r"\A---[ \t]*\r?\n(?P<metadata>.*?)^---[ \t]*(?=\r?$)(?P<body>.*)", re.M | re.S)
+
 TUTO_HAND_ON_TEMPLATE = """---
 layout: tutorial_hands_on
 
@@ -320,13 +322,12 @@ class Tutorial:
         # get the metadata information of the tutorial (from the top of the tutorial.md)
         with open(self.tuto_fp) as tuto_f:
             tuto_content = tuto_f.read()
-        regex = r"^---\n(?P<metadata>[\s\S]*)\n---(?P<body>[\s\S]*)"
-        tuto_split_regex = re.search(regex, tuto_content)
+        tuto_split_regex = TUTO_FRONTMATTER.match(tuto_content)
         if not tuto_split_regex:
             raise Exception("No metadata found at the top of the tutorial")
         metadata = yaml.safe_load(tuto_split_regex.group("metadata"))
         self.title = metadata["title"]
-        self.zenodo_link = metadata["zenodo_link"]
+        self.zenodo_link = metadata.get("zenodo_link") or ""
         self.questions = metadata["questions"]
         self.objectives = metadata["objectives"]
         self.time_estimation = metadata["time_estimation"]
@@ -475,6 +476,48 @@ class Tutorial:
                 if previous_data_lib:
                     self.tuto_data_lib["items"].append(previous_data_lib)
         save_to_yaml(self.data_lib, self.data_lib_fp)
+
+    def write_zenodo_link(self):
+        """Replace only the Zenodo link in the existing tutorial frontmatter."""
+        with open(self.tuto_fp, "r+", encoding="utf-8", newline="") as tutorial:
+            content = tutorial.read()
+            frontmatter = TUTO_FRONTMATTER.match(content)
+            if frontmatter is None:
+                raise ValueError("No metadata found at the top of the tutorial")
+
+            header = frontmatter.group("metadata")
+            start = end = frontmatter.end("metadata")
+            newline = "\r\n" if header.endswith("\r\n") else "\n"
+            url = json.dumps(self.zenodo_link)
+            replacement = f"zenodo_link: {url}{newline}"
+            for key, _ in reversed(yaml.compose(header, Loader=yaml.SafeLoader).value):
+                if key.value != "zenodo_link":
+                    continue
+                # Parser events retain the position of an alias in this field,
+                # unlike composed nodes, which point to its anchor definition.
+                events = yaml.parse(header, Loader=yaml.SafeLoader)
+                next(
+                    event
+                    for event in events
+                    if isinstance(event, yaml.ScalarEvent) and event.start_mark.index == key.start_mark.index
+                )
+                value = next(events)
+                if not isinstance(value, (yaml.ScalarEvent, yaml.AliasEvent)):
+                    raise ValueError("zenodo_link must be a YAML scalar")
+                start = frontmatter.start("metadata") + value.start_mark.index
+                end = frontmatter.start("metadata") + value.end_mark.index
+                replacement = url
+                if isinstance(value, yaml.ScalarEvent) and value.anchor:
+                    replacement = f"&{value.anchor} {replacement}"
+                if start == end:
+                    replacement = f" {replacement}"
+                if content[start:end].endswith(newline):
+                    replacement += newline
+                break
+
+            tutorial.seek(0)
+            tutorial.write(content[:start] + replacement + content[end:])
+            tutorial.truncate()
 
     def write_hands_on_tutorial(self, add_z_file_links=True):
         """Write the content of the hands-on tutorial in the corresponding file."""

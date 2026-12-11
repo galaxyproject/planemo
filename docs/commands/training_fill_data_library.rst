@@ -12,7 +12,10 @@ This section is auto-generated from the help text for the planemo command
 
 **Help**
 
-Build training template from workflow.
+Fill a tutorial's data library from Zenodo.
+
+If ``--zenodo_link`` is omitted, use the link in ``tutorial.md``.
+
 **Options**::
 
 

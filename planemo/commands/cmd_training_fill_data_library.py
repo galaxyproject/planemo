@@ -12,7 +12,10 @@ from planemo.training import Training
 @options.training_fill_data_library_options()
 @command_function
 def cli(ctx, uris, **kwds):
-    """Build training template from workflow."""
+    """Fill a tutorial's data library from Zenodo.
+
+    If ``--zenodo_link`` is omitted, use the link in ``tutorial.md``.
+    """
     kwds["no_dependency_resolution"] = True
     training = Training(kwds)
     training.fill_data_library(ctx)

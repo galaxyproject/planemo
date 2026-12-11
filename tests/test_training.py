@@ -3,8 +3,10 @@
 import json
 import os
 import shutil
+from pathlib import Path
 
 import pytest
+import yaml
 
 from planemo import cli
 from planemo.runnable import for_path
@@ -202,7 +204,7 @@ def test_fill_data_library() -> None:
     with open(train.tuto.data_lib_fp) as fh:
         assert "DOI: 10.5281/zenodo.1321885" in fh.read()
     with open(train.tuto.tuto_fp) as fh:
-        assert "zenodo_link: %s" % zenodo_link in fh.read()
+        assert yaml.safe_load(fh.read().split("---", 2)[1])["zenodo_link"] == zenodo_link
     # with a given Zenodo link and Zenodo in metadata
     new_z_link = "https://zenodo.org/record/1324204"
     train.kwds["zenodo_link"] = new_z_link
@@ -212,17 +214,55 @@ def test_fill_data_library() -> None:
     with open(train.tuto.data_lib_fp) as fh:
         assert "DOI: 10.5281/zenodo.1324204" in fh.read()
     with open(train.tuto.tuto_fp) as fh:
-        assert "zenodo_link: %s" % new_z_link in fh.read()
+        assert yaml.safe_load(fh.read().split("---", 2)[1])["zenodo_link"] == new_z_link
     # with no given Zenodo link
     train.kwds["zenodo_link"] = None
     train.fill_data_library(CTX)
     with open(train.tuto.data_lib_fp) as fh:
         assert "DOI: 10.5281/zenodo.1324204" in fh.read()
     with open(train.tuto.tuto_fp) as fh:
-        assert "zenodo_link: %s" % new_z_link in fh.read()
+        assert yaml.safe_load(fh.read().split("---", 2)[1])["zenodo_link"] == new_z_link
     # clean after
     shutil.rmtree(train.topics_dir)
     shutil.rmtree("metadata")
+
+
+@pytest.mark.parametrize("link_field", ['zenodo_link: "" # keep this comment', "zenodo_link: *old_link", None])
+def test_fill_data_library_preserves_tutorial_files(tmp_path, monkeypatch, link_field):
+    monkeypatch.chdir(tmp_path)
+    topic = tmp_path / "topics/example"
+    tutorial = topic / "tutorials/demo"
+    tutorial.mkdir(parents=True)
+    (topic / "metadata.yaml").write_text("name: example\ntype: use\ntitle: Example\nsummary: Example\neditorial_board: []\n")
+    markdown = tutorial / "tutorial.md"
+    original_field = 'zenodo_link: ""\n'
+    anchor = "custom_key: &old_link 'https://zenodo.org/record/42'\n"
+    original = Path(tuto_wo_zenodo_fp).read_text().replace(original_field, anchor)
+    if link_field is not None:
+        original = original.replace(anchor, f"{anchor}{link_field}\n")
+    original += "\n---\n\nExtra Markdown after a horizontal rule.\n"
+    markdown.write_bytes(original.replace("\n", "\r\n").encode())
+    bibliography = tutorial / "tutorial.bib"
+    bibliography.write_bytes(b"@misc{custom, title={Keep this citation}}\n")
+    monkeypatch.setattr("planemo.training.tutorial.Tutorial.get_files_from_zenodo", lambda self: ([], "123"))
+    link = "https://zenodo.org/record/123"
+    training = Training({"topic_name": "example", "tutorial_name": "demo", "zenodo_link": link})
+    training.fill_data_library(CTX)
+
+    if link_field is None:
+        close = original.index("\n---\n") + 1
+        expected = original[:close] + f'zenodo_link: "{link}"\n' + original[close:]
+    else:
+        expected = original.replace('""' if '""' in link_field else "*old_link", f'"{link}"', 1)
+    expected_bytes = expected.replace("\n", "\r\n").encode()
+    assert markdown.read_bytes() == expected_bytes
+    assert bibliography.read_bytes() == b"@misc{custom, title={Keep this citation}}\n"
+    assert "DOI: 10.5281/zenodo.123" in (tutorial / "data-library.yaml").read_text()
+
+    training.kwds["zenodo_link"] = None
+    training.fill_data_library(CTX)
+    assert markdown.read_bytes() == expected_bytes
+    assert bibliography.read_bytes() == b"@misc{custom, title={Keep this citation}}\n"
 
 
 @skip_if_environ("PLANEMO_SKIP_GALAXY_TESTS")
