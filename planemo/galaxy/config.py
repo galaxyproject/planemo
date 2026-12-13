@@ -33,8 +33,6 @@ from galaxy.util import requests
 from galaxy.util.commands import argv_to_str
 from galaxy.util.wait import wait_on
 from gxjobconfinit.generate import (
-    build_job_config,
-    ConfigArgs,
     create_docker_volumes,
     DevelopmentContext,
 )
@@ -51,6 +49,10 @@ from planemo.database import (
 )
 from planemo.deps import ensure_dependency_resolvers_conf_configured
 from planemo.docker import docker_host_args
+from planemo.galaxy.job_conf import (
+    tpv_config_files_requested,
+    write_job_config,
+)
 from planemo.galaxy.workflows import (
     get_toolshed_url_for_tool_id,
     install_shed_repos_for_workflow_id,
@@ -252,6 +254,12 @@ def tail_log_directory(log_directory: str, lines: int = SERVICE_LOG_TAIL_LINES) 
 @contextlib.contextmanager
 def docker_galaxy_config(ctx, runnables, for_tests=False, **kwds):
     """Set up a ``GalaxyConfig`` for Docker container."""
+    if tpv_config_files_requested(kwds):
+        raise Exception(
+            "--tpv_config_file layers TPV configurations on top of the job configuration "
+            "Planemo generates, which is not used by a Galaxy instance running in Docker "
+            "(--engine docker_galaxy)."
+        )
     test_data_dir = _find_test_data(runnables, **kwds)
 
     with _config_directory(ctx, **kwds) as config_directory:
@@ -409,7 +417,7 @@ def local_galaxy_config(ctx, runnables, for_tests=False, **kwds):
         ensure_dependency_resolvers_conf_configured(ctx, kwds, os.path.join(config_directory, "resolvers_conf.xml"))
         all_tool_paths = _all_tool_paths(runnables, galaxy_root=galaxy_root, extra_tools=kwds.get("extra_tools"))
         kwds["all_in_one_handling"] = True
-        _handle_job_config_file(config_directory, server_name, test_data_dir, all_tool_paths, kwds)
+        _handle_job_config_file(config_directory, server_name, test_data_dir, all_tool_paths, kwds, galaxy_root)
         _handle_file_sources(config_directory, test_data_dir, kwds)
         _handle_refgenie_config(config_directory, galaxy_root, kwds)
         _handle_vault_config(config_directory, kwds)
@@ -1710,9 +1718,12 @@ def _handle_job_config_file(
     test_data_dir: str | None,
     all_tool_paths: set[str],
     kwds: dict[str, Any],
+    galaxy_root: str | None = None,
 ):
     job_config_file = kwds.get("job_config_file", None)
-    if not job_config_file:
+    if job_config_file:
+        _ensure_no_tpv_config_files(kwds, job_config_file)
+    else:
         dev_context = DevelopmentContext(
             test_data_dir,
             list(all_tool_paths),
@@ -1720,14 +1731,32 @@ def _handle_job_config_file(
         job_workers = kwds.pop("job_workers", None)
         if job_workers is not None:
             kwds["local_workers"] = job_workers
-        init_config = ConfigArgs.from_dict(**kwds)
-        conf_contents = build_job_config(init_config, dev_context)
         job_config_file = os.path.join(
             config_directory,
             "job_conf.yml",
         )
-        write_file(job_config_file, conf_contents)
+        # The generator targets the latest Galaxy release unless it is told otherwise, and
+        # TPV is configured with a different key before 25.0.
+        if galaxy_root and not kwds.get("galaxy_version"):
+            kwds["galaxy_version"] = str(get_galaxy_major_version(galaxy_root))
+        write_job_config(job_config_file, kwds, dev_context)
     kwds["job_config_file"] = job_config_file
+
+
+def _ensure_no_tpv_config_files(kwds: dict[str, Any], job_config_file: str):
+    """Refuse to ignore the requested TPV configurations silently.
+
+    Layering them requires the job configuration Planemo generates, which is not what
+    happens when the job configuration comes from somewhere else.
+    """
+    if not tpv_config_files_requested(kwds):
+        return
+    raise Exception(
+        "--tpv_config_file layers TPV configurations on top of the job configuration "
+        f"Planemo generates, which cannot be combined with the job configuration [{job_config_file}]. "
+        "Add the configurations to that job configuration instead, or generate one with "
+        "planemo job_config_init --tpv_config_file."
+    )
 
 
 def _write_tool_conf(ctx, tool_paths, tool_conf_path):
