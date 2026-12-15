@@ -2,6 +2,7 @@
 
 import difflib
 import os
+import re
 
 import click
 from lxml import etree
@@ -17,13 +18,28 @@ from planemo.io import (
     warn,
 )
 
+XML_DECLARATION = re.compile(r"\ufeff?<\?xml\s[^>]*\?>\s*")
+DECLARED_ENCODING = re.compile(r"encoding\s*=\s*[\"']([^\"']*)")
+
 
 def format_xml(content: str, tab_size: int = 4) -> str:
     """Format XML content with consistent indentation."""
+    # lxml refuses a str with an encoding declaration: parse without it and put it back
+    declaration = XML_DECLARATION.match(content)
+    if declaration:
+        encoding = DECLARED_ENCODING.search(declaration.group())
+        # the file is read and written as UTF-8 text, so another declared encoding would be wrong
+        if encoding and encoding.group(1).lower() not in ("utf-8", "utf8"):
+            raise ValueError(f"declared encoding {encoding.group(1)} is not UTF-8")
+        content = content[declaration.end() :]
     parser = etree.XMLParser(strip_cdata=False)
     xml = etree.fromstring(content, parser=parser)
     etree.indent(xml, space=" " * tab_size)
-    return etree.tostring(xml, pretty_print=True, encoding=str)
+    # the whole tree, so comments and a DOCTYPE before the root are kept
+    formatted = etree.tostring(xml.getroottree(), pretty_print=True, encoding=str)
+    if declaration:
+        formatted = declaration.group().strip() + "\n" + formatted
+    return formatted
 
 
 def find_xml_files(paths, recursive=False):
@@ -35,7 +51,9 @@ def find_xml_files(paths, recursive=False):
                 xml_files.append(path)
         elif os.path.isdir(path):
             if recursive:
-                for root, _dirs, files in os.walk(path):
+                for root, dirs, files in os.walk(path):
+                    # test-data holds expected outputs, which tests compare as they are
+                    dirs[:] = [d for d in dirs if d != "test-data"]
                     for f in sorted(files):
                         if f.endswith(".xml"):
                             xml_files.append(os.path.join(root, f))
@@ -63,7 +81,10 @@ def find_xml_files(paths, recursive=False):
 )
 @command_function
 def cli(ctx: PlanemoCliContext, paths, **kwds):
-    """Format XML files with consistent indentation."""
+    """Format XML files with consistent indentation.
+
+    With --recursive, test-data folders below the given paths are skipped.
+    """
     if not paths:
         paths = [os.getcwd()]
 
@@ -88,6 +109,9 @@ def cli(ctx: PlanemoCliContext, paths, **kwds):
             formatted = format_xml(original, tab_size=tab_size)
         except etree.XMLSyntaxError as e:
             warn("Skipping %s (XML syntax error: %s)", xml_path, e)
+            continue
+        except ValueError as e:
+            warn("Skipping %s (%s)", xml_path, e)
             continue
 
         if formatted != original:

@@ -129,3 +129,50 @@ class FormatTestCase(CliTestCase):
 
             with open(copy_path) as f:
                 etree.fromstring(f.read())
+
+    def test_format_encoding_declaration(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            # the declaration file sorts first: before the fix it stopped the run
+            for name, content in [
+                ("a.xml", '<?xml version="1.0" encoding="UTF-8"?>\n' + UNFORMATTED_XML),
+                ("b.xml", UNFORMATTED_XML),
+            ]:
+                with open(os.path.join(tmpdir, name), "w") as f:
+                    f.write(content)
+            self._check_exit_code(["format", tmpdir])
+            with open(os.path.join(tmpdir, "a.xml")) as f:
+                assert f.read() == '<?xml version="1.0" encoding="UTF-8"?>\n' + FORMATTED_XML
+            with open(os.path.join(tmpdir, "b.xml")) as f:
+                assert f.read() == FORMATTED_XML
+
+    def test_format_recursive_skips_test_data(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            for sub in ["tool", os.path.join("tool", "test-data")]:
+                os.makedirs(os.path.join(tmpdir, sub), exist_ok=True)
+                with open(os.path.join(tmpdir, sub, "a.xml"), "w") as f:
+                    f.write(UNFORMATTED_XML)
+            self._check_exit_code(["format", "--recursive", tmpdir])
+            with open(os.path.join(tmpdir, "tool", "a.xml")) as f:
+                assert f.read() == FORMATTED_XML
+            with open(os.path.join(tmpdir, "tool", "test-data", "a.xml")) as f:
+                assert f.read() == UNFORMATTED_XML
+
+    def test_format_keeps_prolog(self):
+        prolog = '<?xml version="1.0" encoding="UTF-8"?>\n<!-- license header -->\n'
+        with tempfile.TemporaryDirectory() as tmpdir:
+            xml_path = os.path.join(tmpdir, "tool.xml")
+            with open(xml_path, "w") as f:
+                f.write(prolog + UNFORMATTED_XML)
+            self._check_exit_code(["format", xml_path])
+            with open(xml_path) as f:
+                assert f.read() == prolog + FORMATTED_XML
+
+    def test_format_skips_other_declared_encoding(self):
+        content = '<?xml version="1.0" encoding="ISO-8859-1"?>\n<tool>caf&#233;</tool>\n'
+        with tempfile.TemporaryDirectory() as tmpdir:
+            xml_path = os.path.join(tmpdir, "tool.xml")
+            with open(xml_path, "w") as f:
+                f.write(content)
+            self._check_exit_code(["format", xml_path])
+            with open(xml_path) as f:
+                assert f.read() == content
