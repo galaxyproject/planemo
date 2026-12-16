@@ -81,6 +81,7 @@ def skip_requirements_option() -> Callable:
 @options.test_options()
 @options.galaxy_target_options()
 @options.galaxy_config_options()
+@options.test_data_mirror_option()
 @options.report_level_option()
 @options.report_xunit()
 @options.fail_level_option()

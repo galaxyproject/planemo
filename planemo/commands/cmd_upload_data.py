@@ -17,6 +17,7 @@ from planemo.runnable_resolve import for_runnable_identifier
 @options.required_new_job_arg()
 @options.galaxy_run_options()
 @options.galaxy_config_options()
+@options.test_data_mirror_option()
 @options.run_history_tags_option()
 @command_function
 def cli(ctx, runnable_identifier, job_path, new_job_path, **kwds):

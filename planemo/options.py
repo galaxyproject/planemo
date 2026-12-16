@@ -866,6 +866,25 @@ def simultaneous_upload_option():
     )
 
 
+def test_data_mirror_option():
+    return planemo_option(
+        "--test_data_mirror",
+        multiple=True,
+        use_env_var=True,
+        help=(
+            "Base URL of a mirror that serves remote test data by content hash, at "
+            "<mirror>/<md5|sha1|sha256|sha512>/<first 2 hex chars of hash>/<hash>, e.g. "
+            "https://depot.galaxyproject.org/iwc-test-data/. Inputs with a remote location "
+            "and declared hashes are fetched from the first mirror that has them, and from "
+            "their original location otherwise; Galaxy verifies the hashes and must be able "
+            "to reach the mirror, and records the mirror URL as the dataset's source. Applies "
+            "to inputs staged from job files (workflow tests, planemo run and planemo "
+            "upload_data), not to Galaxy tool tests. May be given more than once; the "
+            "PLANEMO_TEST_DATA_MIRROR environment variable takes space-separated URLs."
+        ),
+    )
+
+
 def check_uploads_ok_option():
     return planemo_option(
         "--check_uploads_ok/--no_check_uploads_ok",
