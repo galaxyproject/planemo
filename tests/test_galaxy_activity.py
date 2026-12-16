@@ -3,10 +3,12 @@
 import os
 from unittest import mock
 
+import click
 import pytest
 
 from planemo.galaxy.activity import (
     _execute,
+    BIOBLEND_ON_COMPLETE_VERSION,
     GalaxyToolRunResponse,
     INFORMAL_PARAMETER_SENTINEL,
 )
@@ -131,3 +133,38 @@ def test_execute_workflow_rejects_job_supplying_undeclared_parameter():
         with pytest.raises(Exception, match=r"undeclared workflow parameter\(s\) undeclared;"):
             _execute(create_test_context(), config, WORKFLOW_RUNNABLE, job_path=None)
     config.user_gi.workflows.invoke_workflow.assert_not_called()
+
+
+GITHUB_DISPATCH = {"github_dispatch": {"repository": "galaxyproject/idc", "event_type": "idc-build-complete"}}
+
+
+def _invoke_workflow_with_on_complete(workflow_id, on_complete=None, **kwargs):
+    raise ExecutionHalted()
+
+
+def _invoke_workflow_without_on_complete(workflow_id, inputs=None):
+    raise AssertionError("must not be called")
+
+
+def test_execute_workflow_forwards_on_complete_when_bioblend_supports_it():
+    config = mock.MagicMock()
+    config.user_gi.workflows._get.return_value = {"steps": []}
+    config.user_gi.workflows.invoke_workflow = mock.create_autospec(_invoke_workflow_with_on_complete)
+    config.user_gi.workflows.invoke_workflow.side_effect = ExecutionHalted()
+    with mock.patch("planemo.galaxy.activity.stage_in", return_value=({}, "historyid123")):
+        with pytest.raises(ExecutionHalted):
+            _execute(create_test_context(), config, WORKFLOW_RUNNABLE, job_path=None, on_complete=[GITHUB_DISPATCH])
+    assert config.user_gi.workflows.invoke_workflow.call_args.kwargs["on_complete"] == [GITHUB_DISPATCH]
+
+
+def test_execute_workflow_omits_on_complete_when_unset():
+    assert "on_complete" not in _execute_capturing_request(WORKFLOW_RUNNABLE)
+
+
+def test_execute_on_complete_with_old_bioblend_fails_before_staging():
+    config = mock.MagicMock()
+    config.user_gi.workflows.invoke_workflow = _invoke_workflow_without_on_complete
+    with mock.patch("planemo.galaxy.activity.stage_in") as stage_in:
+        with pytest.raises(click.UsageError, match=f"bioblend {BIOBLEND_ON_COMPLETE_VERSION}"):
+            _execute(create_test_context(), config, WORKFLOW_RUNNABLE, job_path=None, on_complete=[GITHUB_DISPATCH])
+    stage_in.assert_not_called()

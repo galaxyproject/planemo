@@ -1,9 +1,15 @@
 """Click definitions for various shared options and arguments."""
 
 import functools
+import json
 import os
+from typing import (
+    Any,
+    Optional,
+)
 
 import click
+import yaml
 from galaxy.tool_util.deps import (
     docker_util,
     singularity_util,
@@ -320,6 +326,58 @@ def run_history_tags_option():
         type=str,
         default=None,
         help="Comma-separated list of tags to add to the created history.",
+    )
+
+
+def _on_complete_callback(ctx, param, value) -> Optional[list[dict[str, Any]]]:
+    return parse_on_complete(value) if value else None
+
+
+def parse_on_complete(values) -> list[dict[str, Any]]:
+    """Parse ``--on_complete`` values into a list of single-key action objects.
+
+    Each value is inline JSON/YAML, or ``@path`` to a JSON/YAML file, holding
+    either one action object or a list of them.
+    """
+    actions: list[dict[str, Any]] = []
+    for value in values:
+        if value.startswith("@"):
+            try:
+                with open(value[1:]) as f:
+                    value = f.read()
+            except OSError as e:
+                raise click.BadParameter(f"Cannot read on_complete file: {e}")
+        try:
+            parsed = yaml.safe_load(value)
+        except yaml.YAMLError as e:
+            raise click.BadParameter(f"Invalid JSON/YAML in on_complete value: {e}")
+        if isinstance(parsed, dict):
+            parsed = [parsed]
+        if not isinstance(parsed, list):
+            raise click.BadParameter("on_complete must be an action object or a list of action objects.")
+        for action in parsed:
+            if not isinstance(action, dict) or len(action) != 1:
+                raise click.BadParameter(
+                    f"Each on_complete action must be an object with a single key, got: {json.dumps(action)}"
+                )
+        actions.extend(parsed)
+    return actions
+
+
+def run_on_complete_option():
+    return planemo_option(
+        "on_complete",
+        "--on_complete",
+        type=str,
+        multiple=True,
+        callback=_on_complete_callback,
+        help=(
+            "Galaxy workflow invocation action to run when the invocation completes, as a "
+            "JSON/YAML object with a single key, e.g. "
+            """'{"github_dispatch": {"repository": "owner/repo", "event_type": "done"}}', """
+            "or a list of such objects. Prefix a file path with @ to read the value from a file. "
+            "May be repeated; actions are combined. Only applies to workflows."
+        ),
     )
 
 
