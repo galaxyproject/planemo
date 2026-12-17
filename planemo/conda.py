@@ -57,6 +57,7 @@ def build_conda_context(ctx: "PlanemoCliContext", **kwds) -> CondaContext:
         use_local=use_local,
         shell_exec=shell_exec,
         conda_exec=conda_exec,
+        use_path_exec=True,
     )
     handle_auto_init = kwds.get("handle_auto_init", False)
     if handle_auto_init and not conda_context.is_installed():
@@ -174,7 +175,7 @@ def best_practice_search(
             conda_context = deepcopy(conda_context)
             conda_context.ensure_channels = BEST_PRACTICE_CHANNELS
     else:
-        conda_context = CondaContext(ensure_channels=BEST_PRACTICE_CHANNELS)
+        conda_context = CondaContext(ensure_channels=BEST_PRACTICE_CHANNELS, use_path_exec=True)
     return conda_util.best_search_result(
         conda_target,
         conda_context=conda_context,
