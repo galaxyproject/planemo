@@ -6,6 +6,8 @@ from planemo.runnable import for_paths
 
 def test_runnables(ctx, runnables, original_paths=None, **kwds):
     """Return exit code indicating test or failure."""
+    # Tests must not leave records behind in the .loc files of the working copy.
+    kwds.setdefault("reset_tool_data_tables", not kwds.get("keep_tool_data_tables", False))
     if kwds.get("update_test_data"):
         non_copied_runnables = for_paths(original_paths)
         kwds["test_data_target_dir"] = _find_test_data(non_copied_runnables, **kwds)

@@ -241,6 +241,12 @@ tool can be found `here <https://github.com/jmchilton/picard/commit/4df897438408
 These tests can then be run with the Planemo `test command
 <http://planemo.readthedocs.org/en/latest/commands.html#test-command>`__.
 
+Data managers append records to the ``.loc`` files named in their
+``tool_data_table_conf.xml.test``, i.e. they write into your working copy while
+the data they reference is installed below Planemo's temporary Galaxy instance
+and disappears with it. Planemo therefore restores those files to their original
+content once the tests are done, including removing files Galaxy created where
+none existed before. Pass ``--keep_tool_data_tables`` to keep what a run wrote.
 
 ------------------------------------------
 \.\.\. test exit codes?

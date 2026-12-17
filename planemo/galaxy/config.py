@@ -15,6 +15,7 @@ import subprocess
 import sys
 import threading
 import time
+import xml.etree.ElementTree as ET
 from collections import deque
 from string import Template
 from tempfile import (
@@ -541,18 +542,23 @@ def local_galaxy_config(ctx, runnables, for_tests=False, **kwds):
                 config_join=config_join,
             )
 
-            yield LocalGalaxyConfig(
+            with restored_tool_data_tables(
                 ctx,
-                config_directory,
-                env,
-                test_data_dir,
-                port,
-                server_name,
-                master_api_key,
-                runnables,
-                galaxy_root,
-                kwds,
-            )
+                tool_data_tables,
+                enabled=bool(kwds.get("reset_tool_data_tables", False)),
+            ):
+                yield LocalGalaxyConfig(
+                    ctx,
+                    config_directory,
+                    env,
+                    test_data_dir,
+                    port,
+                    server_name,
+                    master_api_key,
+                    runnables,
+                    galaxy_root,
+                    kwds,
+                )
 
 
 def _init_interactivetools_db(path):
@@ -1542,6 +1548,82 @@ def _find_tool_data_table(runnables, test_data_dir, **kwds) -> list[str] | None:
     if tool_data_table:
         return [tool_data_table]
     return None
+
+
+def _declared_tool_data_table_files(tool_data_tables) -> list[str]:
+    """Return the ``.loc`` files declared by the given tool data table config files.
+
+    Only paths that resolve inside the user's working copy are considered -
+    Galaxy resolves paths relative to its own ``tool_data_path``, which for a
+    managed test run lives in Planemo's temporary config directory.
+    """
+    declared: list[str] = []
+    seen: set[str] = set()
+    for config_path in tool_data_tables or []:
+        try:
+            root = ET.parse(config_path).getroot()
+        except (ET.ParseError, OSError):
+            # Let Galaxy complain about a config file it cannot parse.
+            continue
+        here = os.path.dirname(os.path.abspath(config_path))
+        for file_element in root.iter("file"):
+            path = file_element.get("path")
+            if not path:
+                continue  # e.g. a <file url="..."/> element
+            path = Template(path).safe_substitute({"__HERE__": here})
+            if not os.path.isabs(path):
+                continue  # resolved by Galaxy relative to its tool_data_path
+            path = os.path.normpath(path)
+            real_path = os.path.realpath(path)
+            if real_path not in seen:
+                seen.add(real_path)
+                declared.append(path)
+    return declared
+
+
+@contextlib.contextmanager
+def restored_tool_data_tables(ctx, tool_data_tables, enabled=True):
+    """Reset the ``.loc`` files a test run writes to once Galaxy is done with them.
+
+    Data managers append records to the ``.loc`` files named in their
+    ``tool_data_table_conf.xml.test`` - files in the user's working copy. The
+    data they point at is installed below ``galaxy_root``, which Planemo
+    deletes with its temporary config directory, so without a reset these files
+    are left behind dirty and end up referencing data that no longer exists.
+
+    The context manager has to wrap the lifetime of Galaxy - the snapshot is
+    only complete once the instance that writes to these files is gone.
+    """
+    paths = _declared_tool_data_table_files(tool_data_tables) if enabled else []
+    snapshots: dict[str, bytes | None] = {}
+    for path in paths:
+        if os.path.exists(path):
+            with open(path, "rb") as loc_file:
+                snapshots[path] = loc_file.read()
+        else:
+            snapshots[path] = None  # Galaxy creates the file if it is missing
+    try:
+        yield
+    finally:
+        for path, contents in snapshots.items():
+            if contents is None and not os.path.exists(path):
+                continue
+            if contents is not None:
+                try:
+                    with open(path, "rb") as loc_file:
+                        if loc_file.read() == contents:
+                            continue
+                except OSError:
+                    pass
+            ctx.log(f"Resetting tool data table file [{path}]")
+            try:
+                if contents is None:
+                    os.remove(path)
+                else:
+                    with open(path, "wb") as loc_file:
+                        loc_file.write(contents)
+            except OSError as e:
+                warn(f"Could not reset tool data table file [{path}]: {e}")
 
 
 def _search_tool_path_for(path, target, extra_paths=None):
