@@ -322,7 +322,7 @@ def _execute(  # noqa C901
         )
         ctx.vlog("Post to Galaxy tool API with payload [%s]" % run_tool_payload)
         tool_run_response = user_gi.tools._post(run_tool_payload)
-        response_kwds = {
+        response_kwds: dict[str, Any] = {
             "job_info": None,
             "api_run_response": tool_run_response,
         }
