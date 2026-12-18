@@ -296,6 +296,30 @@ class CmdWorkflowLintTestCase(CliTestCase):
         result = self._runner.invoke(self._cli.planemo, lint_cmd)
         assert "All tool ids appear to be valid." in result.output
 
+    @skip_if_toolshed_down
+    def test_tool_id_linting_superseded_changeset(self):
+        # 5ac8a4bf7a8d is no longer an installable revision of iuc/map_param_value: a
+        # later commit kept version 0.2.0, so the Tool Shed moved its metadata to
+        # 022a635f2283. Galaxy installs that revision for the old pin, so the lint passes.
+        workflow_path = "/".join(
+            (TEST_DATA_DIR, "wf_repos", "autoupdate_tests", "workflow_with_superseded_changeset.ga")
+        )
+        lint_cmd = ["workflow_lint", "--skip", "best_practices", workflow_path]
+        result = self._runner.invoke(self._cli.planemo, lint_cmd)
+        assert "not an installable revision" not in result.output
+        assert "All tool ids appear to be valid." in result.output
+
+    @skip_if_toolshed_down
+    def test_tool_id_linting_unknown_changeset(self):
+        # A hash the Tool Shed cannot resolve to any installable revision is still an error.
+        workflow_path = "/".join((TEST_DATA_DIR, "wf_repos", "autoupdate_tests", "workflow_with_unknown_changeset.ga"))
+        lint_cmd = ["workflow_lint", "--skip", "best_practices", workflow_path]
+        result = self._runner.invoke(self._cli.planemo, lint_cmd)
+        assert (
+            "ERROR: The tool toolshed.g2.bx.psu.edu/repos/iuc/map_param_value/map_param_value/0.2.0 "
+            "references changeset_revision 000000000000, which is not an installable revision" in result.output
+        )
+
     def test_tool_id_linting_without_tool_shed_repository(self):
         # A tool step without a tool_shed_repository has nothing to validate the
         # tool_id/version against, so the check is skipped even for an otherwise
