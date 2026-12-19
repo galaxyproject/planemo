@@ -197,7 +197,7 @@ class WorkflowProgress(Progress):
         if self.num_paused > 0:
             output.write(f"{self.display.icon_state_paused} {self.num_paused} {self.display.divider} ")
 
-        result = output.getvalue().rstrip(" {self.display.divider} ")
+        result = output.getvalue().removesuffix(f" {self.display.divider} ")
         output.close()
         # Is there an actual way to reset this? The undefined style seems to work but is a hack.
         return f"[{self.jobs_color}]{self.display.label_job_states_prefix} [reset]{self.display.divider} {result}"

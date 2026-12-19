@@ -205,3 +205,18 @@ def test_format_job_error_details_escapes_rich_markup():
     assert "/tmp/shed_dir/" in output
     assert "output.tiff" in output
     assert "20240614+galaxy0" in output
+
+
+def test_job_states_console_line_removes_literal_trailing_divider():
+    scheduled_invocation = {"state": "scheduled", "steps": [STEP_SCHEDULED]}
+
+    with WorkflowProgress(DisplayConfiguration()) as workflow_progress:
+        workflow_progress.handle_invocation(scheduled_invocation, {"states": {"ok": 2, "running": 1}})
+        assert workflow_progress._job_states_console_line() == "[green]Job States [reset]◆ 🟢 2 ◆ 👟 1"
+
+        workflow_progress.handle_invocation(scheduled_invocation, {"states": {}})
+        assert workflow_progress._job_states_console_line() == "[cyan]Job States [reset]◆ "
+
+    with WorkflowProgress(DisplayConfiguration(divider="0")) as workflow_progress:
+        workflow_progress.handle_invocation(scheduled_invocation, {"states": {"ok": 10}})
+        assert workflow_progress._job_states_console_line() == "[green]Job States [reset]0 🟢 10"
