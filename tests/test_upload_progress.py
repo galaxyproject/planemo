@@ -240,3 +240,17 @@ def test_upload_progress_job_error_tracking():
     # Verify we can check if error was already printed
     assert "job123" in progress.printed_job_errors
     assert "job456" not in progress.printed_job_errors
+
+
+def test_upload_progress_job_states_console_line():
+    """Test job states console line removes only the literal trailing divider."""
+    progress = UploadProgress(DisplayConfiguration())
+    progress.handle_upload_jobs(UploadJobsSummary({"ok": 2, "running": 1}))
+    assert progress._job_states_console_line() == "[green]Job States [reset]◆ 🟢 2 ◆ 👟 1"
+
+    progress.handle_upload_jobs(UploadJobsSummary({}))
+    assert progress._job_states_console_line() == "[cyan]Job States [reset]◆ "
+
+    digit_divider = UploadProgress(DisplayConfiguration(divider="0"))
+    digit_divider.handle_upload_jobs(UploadJobsSummary({"ok": 10}))
+    assert digit_divider._job_states_console_line() == "[green]Job States [reset]0 🟢 10"

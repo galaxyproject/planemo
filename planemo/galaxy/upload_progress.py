@@ -171,7 +171,7 @@ class UploadProgress(Progress):
         if self.num_paused > 0:
             output.write(f"{self.display.icon_state_paused} {self.num_paused} {self.display.divider} ")
 
-        result = output.getvalue().rstrip(f" {self.display.divider} ")
+        result = output.getvalue().removesuffix(f" {self.display.divider} ")
         output.close()
         return f"[{self.uploads_color}]{self.display.label_job_states_prefix} [reset]{self.display.divider} {result}"
 
