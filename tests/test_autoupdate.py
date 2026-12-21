@@ -1,5 +1,6 @@
 import json
 import os
+import xml.etree.ElementTree as ET
 from types import SimpleNamespace
 
 import pytest
@@ -12,6 +13,8 @@ from planemo.autoupdate import (
     check_anaconda_api,
     get_newest_tool_id,
     get_requirements,
+    get_tokens,
+    update_xml,
 )
 from planemo.galaxy.config import get_shed_tools_conf_string_for_tool_ids
 from planemo.galaxy.workflows import (
@@ -196,3 +199,58 @@ def test_get_requirements_strips_names():
     requirements, main_req = get_requirements(xml_tree)
     assert main_req == "pharokka"
     assert list(requirements) == ["tar"]
+
+
+def _update_macros(tmp_path, xml_text, make_updates):
+    macros_path = tmp_path / "macros.xml"
+    macros_path.write_text(xml_text)
+    xml_tree = ET.parse(macros_path)
+    requirements, _ = get_requirements(xml_tree)
+    tokens = get_tokens(xml_tree)
+    update_xml(str(macros_path), xml_tree, make_updates(requirements, tokens), None, is_macro=True)
+    return macros_path.read_text()
+
+
+def test_update_xml_token_with_regex_characters(tmp_path):
+    xml_text = _update_macros(
+        tmp_path,
+        '<macros>\n    <token name="@TOOL_VERSION@">1.0+abc</token>\n</macros>\n',
+        lambda requirements, tokens: [{"type": "token", "tag": tokens["@TOOL_VERSION@"]["tag"], "value": "2.0"}],
+    )
+    assert '<token name="@TOOL_VERSION@">2.0</token>' in xml_text
+
+
+def test_update_xml_requirement_keeps_attributes_after_version(tmp_path):
+    xml_text = _update_macros(
+        tmp_path,
+        '<macros>\n    <requirements>\n        <requirement type="package" version="1.0" name="x">samtools</requirement>\n'
+        "    </requirements>\n</macros>\n",
+        lambda requirements, tokens: [{"type": "requirement", "tag": requirements["samtools"]["tag"], "value": "2.0"}],
+    )
+    assert '<requirement type="package" version="2.0" name="x">samtools</requirement>' in xml_text
+
+
+def test_update_xml_multiline_token(tmp_path):
+    xml_text = _update_macros(
+        tmp_path,
+        '<macros>\n    <token name="@TOOL_VERSION@">\n        1.0.0\n    </token>\n'
+        '    <token name="@VERSION_SUFFIX@">3</token>\n</macros>\n',
+        lambda requirements, tokens: [
+            {"type": "token", "tag": tokens["@TOOL_VERSION@"]["tag"], "value": "1.1.0"},
+            {"type": "token", "tag": tokens["@VERSION_SUFFIX@"]["tag"], "value": "0"},
+        ],
+    )
+    assert '<token name="@TOOL_VERSION@">1.1.0</token>' in xml_text
+    assert '<token name="@VERSION_SUFFIX@">0</token>' in xml_text
+
+
+def test_get_tokens_strips_values():
+    xml_tree = parse_xml_string(
+        """<macros>
+            <token name="@TOOL_VERSION@">
+                1.0.0
+            </token>
+        </macros>""",
+        strip_whitespace=False,
+    ).getroottree()
+    assert get_tokens(xml_tree)["@TOOL_VERSION@"]["text"] == "1.0.0"
