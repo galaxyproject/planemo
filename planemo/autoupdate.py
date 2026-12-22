@@ -103,7 +103,11 @@ def get_tokens(xml_tree: "ElementTree[Element[str]]") -> dict[str, dict[str, str
     """
     tokens = {}
     for token in xml_tree.iter("token"):
-        tokens[token.attrib["name"]] = {"tag": ET.tostring(token, encoding="unicode").strip(), "text": token.text}
+        # the token value may be wrapped over several lines
+        tokens[token.attrib["name"]] = {
+            "tag": ET.tostring(token, encoding="unicode").strip(),
+            "text": token.text.strip() if token.text else token.text,
+        }
     return tokens
 
 
@@ -159,13 +163,14 @@ def update_xml(
     Write modified XML to tool_path
     """
 
+    # tag is the serialized element, so replace it as plain text rather than use it as a regex
     def update_token(xml_text, tag, token_value):
-        new_tag = f">{token_value}<".join(re.split(">.*<", tag))
-        return re.sub(tag, new_tag, xml_text)
+        new_tag = re.sub(">.*<", lambda _: f">{token_value}<", tag, count=1, flags=re.DOTALL)
+        return xml_text.replace(tag, new_tag)
 
     def update_requirement(xml_text, tag, requirement_value):
-        new_tag = f'version="{requirement_value}"'.join(re.split('version=".*"', tag))
-        return re.sub(tag, new_tag, xml_text)
+        new_tag = re.sub('version="[^"]*"', lambda _: f'version="{requirement_value}"', tag, count=1)
+        return xml_text.replace(tag, new_tag)
 
     with open(tool_path, "r+", newline="") as f:
         xml_text = f.read()
