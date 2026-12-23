@@ -23,6 +23,7 @@ try:
 except ImportError:
     from galaxy.tool_util.client.staging import StagingInterace as StagingInterface
 
+import yaml
 from galaxy.tool_util.cwl.util import (
     invocation_to_output,
     output_to_cwl_json,
@@ -322,7 +323,7 @@ def _execute(  # noqa C901
         )
         ctx.vlog("Post to Galaxy tool API with payload [%s]" % run_tool_payload)
         tool_run_response = user_gi.tools._post(run_tool_payload)
-        response_kwds = {
+        response_kwds: dict[str, Any] = {
             "job_info": None,
             "api_run_response": tool_run_response,
         }
@@ -462,6 +463,10 @@ def invocation_to_run_response(
     )
 
 
+def _is_scalar_list(value: Any) -> bool:
+    return isinstance(value, list) and not any(isinstance(item, (dict, list)) for item in value)
+
+
 def stage_in(
     ctx: "PlanemoCliContext",
     runnable: Runnable,
@@ -494,13 +499,33 @@ def stage_in(
             upload_progress,
             deadline=deadline,
         )
-        job_dict, datasets = psi.stage(
-            tool_or_workflow,
-            history_id=history_id,
-            job_path=job_path,
-            use_path_paste=config.use_path_paste,
-            to_posix_lines=to_posix_lines,
-        )
+        if runnable.type == RunnableType.galaxy_workflow:
+            # A list of scalars in a Galaxy workflow job is a multiple-value
+            # parameter (e.g. a multiple text input), not a dataset collection.
+            # galactic_job_json() would otherwise stage it as an HDCA.
+            with open(job_path) as f:
+                job = yaml.safe_load(f)
+            scalar_lists = {}
+            for key, value in list(job.items()):
+                if _is_scalar_list(value):
+                    scalar_lists[key] = job.pop(key)
+            job_dict, datasets = psi.stage(
+                tool_or_workflow,
+                history_id=history_id,
+                job=job,
+                job_dir=os.path.dirname(os.path.abspath(job_path)),
+                use_path_paste=config.use_path_paste,
+                to_posix_lines=to_posix_lines,
+            )
+            job_dict.update(scalar_lists)
+        else:
+            job_dict, datasets = psi.stage(
+                tool_or_workflow,
+                history_id=history_id,
+                job_path=job_path,
+                use_path_paste=config.use_path_paste,
+                to_posix_lines=to_posix_lines,
+            )
         psi.wait_for_uploads(kwds.get("check_uploads_ok", True))
 
     return job_dict, history_id
