@@ -35,6 +35,7 @@ from galaxy.util import (
 )
 from pathvalidate import sanitize_filename
 from requests.exceptions import HTTPError
+import yaml
 
 from planemo.galaxy.api import (
     export_invocation_as_archive,
@@ -462,6 +463,10 @@ def invocation_to_run_response(
     )
 
 
+def _is_scalar_list(value: Any) -> bool:
+    return isinstance(value, list) and not any(isinstance(item, (dict, list)) for item in value)
+
+
 def stage_in(
     ctx: "PlanemoCliContext",
     runnable: Runnable,
@@ -494,13 +499,33 @@ def stage_in(
             upload_progress,
             deadline=deadline,
         )
-        job_dict, datasets = psi.stage(
-            tool_or_workflow,
-            history_id=history_id,
-            job_path=job_path,
-            use_path_paste=config.use_path_paste,
-            to_posix_lines=to_posix_lines,
-        )
+        if runnable.type == RunnableType.galaxy_workflow:
+            # A list of scalars in a Galaxy workflow job is a multiple-value
+            # parameter (e.g. a multiple text input), not a dataset collection.
+            # galactic_job_json() would otherwise stage it as an HDCA.
+            with open(job_path) as f:
+                job = yaml.safe_load(f)
+            scalar_lists = {}
+            for key, value in list(job.items()):
+                if _is_scalar_list(value):
+                    scalar_lists[key] = job.pop(key)
+            job_dict, datasets = psi.stage(
+                tool_or_workflow,
+                history_id=history_id,
+                job=job,
+                job_dir=os.path.dirname(os.path.abspath(job_path)),
+                use_path_paste=config.use_path_paste,
+                to_posix_lines=to_posix_lines,
+            )
+            job_dict.update(scalar_lists)
+        else:
+            job_dict, datasets = psi.stage(
+                tool_or_workflow,
+                history_id=history_id,
+                job_path=job_path,
+                use_path_paste=config.use_path_paste,
+                to_posix_lines=to_posix_lines,
+            )
         psi.wait_for_uploads(kwds.get("check_uploads_ok", True))
 
     return job_dict, history_id

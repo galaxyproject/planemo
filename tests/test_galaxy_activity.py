@@ -7,6 +7,7 @@ import pytest
 
 from planemo.galaxy.activity import (
     _execute,
+    stage_in,
     GalaxyToolRunResponse,
     INFORMAL_PARAMETER_SENTINEL,
 )
@@ -131,3 +132,26 @@ def test_execute_workflow_rejects_job_supplying_undeclared_parameter():
         with pytest.raises(Exception, match=r"undeclared workflow parameter\(s\) undeclared;"):
             _execute(create_test_context(), config, WORKFLOW_RUNNABLE, job_path=None)
     config.user_gi.workflows.invoke_workflow.assert_not_called()
+
+
+def test_stage_in_galaxy_workflow_keeps_scalar_lists_as_parameters(tmp_path):
+    job_path = tmp_path / "job.yml"
+    job_path.write_text("input:\n  - --ex1\n  - ex2\ncollection:\n  - class: File\n    path: hello.txt\n")
+    config = mock.MagicMock()
+    config.version_major = "27.0"
+    config.use_path_paste = False
+    config.user_gi.histories.create_history.return_value = {"id": "historyid123"}
+    runnable = Runnable(os.path.join(TEST_DATA_DIR, "wf1.gxwf.yml"), RunnableType.galaxy_workflow)
+    with mock.patch("planemo.galaxy.activity.PlanemoStagingInterface") as psi_cls:
+        psi = psi_cls.return_value
+        psi.stage.return_value = ({"collection": {"src": "hdca", "id": "collid"}}, [])
+        job_dict, history_id = stage_in(create_test_context(), runnable, config, str(job_path))
+
+    assert history_id == "historyid123"
+    stage_kwds = psi.stage.call_args.kwargs
+    assert stage_kwds["job"] == {"collection": [{"class": "File", "path": "hello.txt"}]}
+    assert stage_kwds["job_dir"] == str(tmp_path)
+    assert job_dict == {
+        "collection": {"src": "hdca", "id": "collid"},
+        "input": ["--ex1", "ex2"],
+    }
