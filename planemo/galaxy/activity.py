@@ -355,7 +355,7 @@ def _execute(  # noqa C901
             inputs=job_dict,
             replacement_params=replacement_params or None,
             history_id=history_id,
-            allow_tool_state_corrections=True,
+            allow_tool_state_corrections=kwds.get("allow_tool_state_corrections", True),
             inputs_by="name",
             use_cached_job=kwds.get("use_cache", False),
         )
