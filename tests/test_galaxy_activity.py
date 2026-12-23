@@ -7,9 +7,9 @@ import pytest
 
 from planemo.galaxy.activity import (
     _execute,
-    stage_in,
     GalaxyToolRunResponse,
     INFORMAL_PARAMETER_SENTINEL,
+    stage_in,
 )
 from planemo.runnable import (
     Runnable,

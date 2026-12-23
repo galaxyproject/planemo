@@ -23,6 +23,7 @@ try:
 except ImportError:
     from galaxy.tool_util.client.staging import StagingInterace as StagingInterface
 
+import yaml
 from galaxy.tool_util.cwl.util import (
     invocation_to_output,
     output_to_cwl_json,
@@ -35,7 +36,6 @@ from galaxy.util import (
 )
 from pathvalidate import sanitize_filename
 from requests.exceptions import HTTPError
-import yaml
 
 from planemo.galaxy.api import (
     export_invocation_as_archive,
@@ -323,7 +323,7 @@ def _execute(  # noqa C901
         )
         ctx.vlog("Post to Galaxy tool API with payload [%s]" % run_tool_payload)
         tool_run_response = user_gi.tools._post(run_tool_payload)
-        response_kwds = {
+        response_kwds: dict[str, Any] = {
             "job_info": None,
             "api_run_response": tool_run_response,
         }
