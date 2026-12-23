@@ -61,6 +61,26 @@ class CmdTestUseCacheTestCase(CliTestCase):
         assert self._forwarded_use_cache("--no_use_cache") is False
 
 
+class CmdTestToolStateCorrectionsTestCase(CliTestCase):
+    """Check that the workflow correction option reaches the engine layer."""
+
+    def _forwarded_tool_state_corrections(self, *extra_args):
+        artifact = os.path.join(TEST_DATA_DIR, "wf2.ga")
+        with self._isolate(), mock.patch("planemo.commands.cmd_test.test_runnables") as mock_test_runnables:
+            mock_test_runnables.return_value = 0
+            self._check_exit_code(["test", *extra_args, artifact])
+            return mock_test_runnables.call_args.kwargs["allow_tool_state_corrections"]
+
+    def test_tool_state_corrections_default_on(self):
+        assert self._forwarded_tool_state_corrections() is True
+
+    def test_no_tool_state_corrections(self):
+        assert self._forwarded_tool_state_corrections("--no_tool_state_corrections") is False
+
+    def test_allow_tool_state_corrections(self):
+        assert self._forwarded_tool_state_corrections("--allow_tool_state_corrections") is True
+
+
 class CmdTestTestCase(CliTestCase):
     """Integration tests for the ``test`` command."""
 

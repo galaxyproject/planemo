@@ -64,6 +64,24 @@ def test_execute_workflow_forwards_use_cache(use_cache):
     assert invoke_kwds["use_cached_job"] is use_cache
 
 
+@pytest.mark.parametrize("allow_tool_state_corrections", [True, False])
+def test_execute_workflow_forwards_tool_state_corrections(allow_tool_state_corrections):
+    invoke_kwds = _execute_capturing_request(
+        WORKFLOW_RUNNABLE, allow_tool_state_corrections=allow_tool_state_corrections
+    )
+    assert invoke_kwds["allow_tool_state_corrections"] is allow_tool_state_corrections
+
+
+def test_execute_workflow_allows_tool_state_corrections_by_default():
+    assert _execute_capturing_request(WORKFLOW_RUNNABLE)["allow_tool_state_corrections"] is True
+
+
+def test_execute_tool_does_not_send_tool_state_corrections():
+    assert "allow_tool_state_corrections" not in _execute_capturing_request(
+        TOOL_RUNNABLE, allow_tool_state_corrections=False
+    )
+
+
 def test_execute_does_not_cache_without_use_cache():
     """A caller that leaves use_cache unset gets no caching - e.g. ``planemo test`` by default."""
     assert _execute_capturing_request(TOOL_RUNNABLE)["use_cached_job"] is False

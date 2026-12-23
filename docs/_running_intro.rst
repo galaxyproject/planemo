@@ -114,6 +114,13 @@ you see that the ``job`` parameters, used to run the workflow, are defined ident
 ``tutorial-job.yml`` file, but that the test definition has an additional ``outputs`` section.
 For the test to pass, the output file produced by the workflow must be identical to that stored in ``data/output.txt``.
 
+Galaxy workflow tests allow tool-state corrections during invocation by default.
+To check that a workflow can be invoked without these corrections, use
+``planemo test --no_tool_state_corrections tutorial.ga``. Galaxy may reject a
+workflow with outdated or incomplete tool parameters that would otherwise be
+corrected automatically. This option applies only to workflows executed through
+Galaxy.
+
 More details about workflow testing can be found in the dedicated `Test Format <https://planemo.readthedocs.io/en/latest/test_format.html>`__ chapter.
 
 The examples above demonstrate the basics of workflow execution with

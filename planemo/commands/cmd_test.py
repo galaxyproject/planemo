@@ -44,6 +44,16 @@ from planemo.runnable_resolve import for_runnable_identifiers
     "instances to limit generated traffic.",
     default="0",
 )
+@click.option(
+    "--allow_tool_state_corrections/--no_tool_state_corrections",
+    is_flag=True,
+    default=True,
+    help=(
+        "Allow Galaxy to correct workflow tool state during invocation (default). "
+        "Disable to test whether the workflow can run without these corrections. "
+        "Only affects workflows executed through Galaxy."
+    ),
+)
 @options.test_use_cache_option()
 @options.cwltool_cache_directory_option()
 @options.galaxy_target_options()
