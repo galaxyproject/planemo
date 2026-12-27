@@ -12,16 +12,95 @@ from os.path import (
     exists,
     join,
 )
+from unittest import mock
 
 from galaxy.util import unicodify
 
+from planemo import shed
 from planemo.io import shell
 from .test_utils import (
     assert_exists,
     CliShedTestCase,
+    CliTestCase,
     modify_environ,
     TEST_REPOS_DIR,
 )
+
+
+class ShedUploadOfflineTestCase(CliTestCase):
+    """Exercise tar-only CLI paths without creating or contacting a Tool Shed."""
+
+    def _assert_archive_only(self, cli_args=(), config=None, repo_owner=False, expected_owner=None):
+        if config is not None:
+            with open(self.planemo_yaml_path, "w") as config_file:
+                config_file.write(config)
+        with self._isolate_repo("single_tool") as path:
+            if not repo_owner:
+                with open(join(path, ".shed.yml"), "w") as repo_config:
+                    repo_config.write("name: single_tool\n")
+            with (
+                mock.patch("planemo.shed.get_shed_context", side_effect=AssertionError("Tool Shed access")),
+                mock.patch("requests.sessions.Session.request", side_effect=AssertionError("Network access")),
+                mock.patch("planemo.shed.upload_repository", wraps=shed.upload_repository) as upload,
+            ):
+                self._check_exit_code(["shed_upload", "--tar_only", *cli_args])
+                assert upload.call_args.args[1].owner == expected_owner
+            with tarfile.open(join(path, "shed_upload.tar.gz"), "r:gz") as archive:
+                assert {"cat.xml", "related_file", "test-data/1.bed"} <= set(archive.getnames())
+                assert ".shed.yml" not in archive.getnames()
+                with open(join(path, "cat.xml"), "rb") as original:
+                    member = archive.extractfile("cat.xml")
+                    assert member is not None
+                    assert member.read() == original.read()
+
+    def test_tar_only_without_config(self):
+        self._assert_archive_only()
+
+    def test_tar_only_without_target(self):
+        self._assert_archive_only(config="default_shed_target: null\n")
+
+    def test_tar_only_configured_target_without_credentials(self):
+        self._assert_archive_only(config="default_shed_target: toolshed\n")
+
+    def test_tar_only_uses_configured_owner(self):
+        self._assert_archive_only(
+            cli_args=("--shed_target", "example"),
+            config="sheds:\n  example:\n    url: https://example.invalid\n    username: local_owner\n",
+            expected_owner="local_owner",
+        )
+
+    def test_tar_only_repo_owner_overrides_config(self):
+        self._assert_archive_only(
+            config="default_shed_target: toolshed\nshed_username: local_owner\n",
+            repo_owner=True,
+            expected_owner="iuc",
+        )
+
+    def test_tar_only_explicit_owner_overrides_repo(self):
+        self._assert_archive_only(
+            cli_args=("--owner", "local_owner"),
+            config="default_shed_target: toolshed\n",
+            repo_owner=True,
+            expected_owner="local_owner",
+        )
+
+    def test_publish_commands_still_require_target(self):
+        with open(self.planemo_yaml_path, "w") as config_file:
+            config_file.write("default_shed_target: null\n")
+        with self._isolate_repo("single_tool"):
+            with mock.patch("planemo.shed.for_each_repository") as realize:
+                for command in ("shed_upload", "shed_create", "shed_update"):
+                    with self.subTest(command=command):
+                        result = self._check_exit_code([command], exit_code=2)
+                        assert "must specify a value for --shed_target" in result.output
+                realize.assert_not_called()
+
+    def test_ordinary_upload_forwards_target(self):
+        with self._isolate_repo("single_tool"):
+            with mock.patch("planemo.shed.upload_repository", return_value=0) as upload:
+                self._check_exit_code(["shed_upload", "--shed_target", "https://example.invalid"])
+            assert upload.call_args.kwargs["shed_target"] == "https://example.invalid"
+            assert upload.call_args.kwargs["tar_only"] is False
 
 
 class ShedUploadTestCase(CliShedTestCase):

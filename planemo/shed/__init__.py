@@ -559,6 +559,10 @@ def _find_repository_id(ctx, shed_context, name, repo_config, **kwds):
 def _owner(ctx, repo_config, shed_context=None, **kwds):
     owner = kwds.get("owner") or repo_config.get("owner")
     if owner is None:
+        if kwds.get("tar_only", False):
+            # Archive creation must not query a Tool Shed to discover an owner.
+            _, owner = _shed_config_and_username(ctx, **kwds)
+            return owner
         if shed_context is None and "shed_target" in kwds:
             shed_context = get_shed_context(ctx, **kwds)
         if shed_context is not None:
