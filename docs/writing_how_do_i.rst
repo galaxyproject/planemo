@@ -241,6 +241,25 @@ tool can be found `here <https://github.com/jmchilton/picard/commit/4df897438408
 These tests can then be run with the Planemo `test command
 <http://planemo.readthedocs.org/en/latest/commands.html#test-command>`__.
 
+If several runnables are passed to a single ``planemo test`` call, the
+``tool_data_table_conf.xml`` file of every runnable is handed to Galaxy, which
+merges tables that are declared more than once. This makes roundtrip tests
+possible: a data manager and a tool consuming the data table it populates can
+be tested together, with the tool seeing the entries the data manager created
+during the same run.
+
+.. code-block::
+
+    $ planemo test data_manager/example_data_manager.xml tools/example_data_consumer.xml
+
+The order of the runnables matters. Galaxy writes new entries of a data table
+to the first ``.loc`` file it was told about, and the tests of the first
+runnable run first, so list the data manager before the tools consuming its
+data table. Note that data managers write to the ``.loc`` files named in their
+``tool_data_table_conf.xml.test``, i.e. testing them modifies the files in your
+working copy.
+
+
 
 ------------------------------------------
 \.\.\. test exit codes?

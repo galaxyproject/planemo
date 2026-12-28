@@ -16,6 +16,7 @@ from planemo.database.postgres_docker import DockerPostgresDatabaseSource
 from planemo.galaxy.config import (
     _all_tool_paths,
     _database_connection,
+    _find_tool_data_table,
     _handle_job_config_file,
     _handle_kwd_overrides,
     _handle_mulled_container_kwds,
@@ -645,3 +646,108 @@ def test_container_resolvers_config_file_absent_by_default():
     properties = {}
     _handle_kwd_overrides(properties, {})
     assert "container_resolvers_config_file" not in properties
+
+
+def _write_tool_data_table_conf(directory):
+    """Write a minimal tool data table config declaring the ``example_data`` table."""
+    directory.mkdir(parents=True, exist_ok=True)
+    conf = directory / "tool_data_table_conf.xml.test"
+    conf.write_text(
+        "<tables>"
+        '<table name="example_data" comment_char="#">'
+        "<columns>value, name, path</columns>"
+        '<file path="${__HERE__}/test-data/example_data.loc" />'
+        "</table>"
+        "</tables>"
+    )
+    return conf
+
+
+def test_find_tool_data_table_single_runnable(tmp_path):
+    consumer = tmp_path / "tools" / "consumer"
+    conf = _write_tool_data_table_conf(consumer)
+    tool = consumer / "consumer.xml"
+    tool.touch()
+
+    runnables = [Runnable(str(tool), RunnableType.galaxy_tool)]
+
+    assert _find_tool_data_table(runnables, test_data_dir=None) == [str(conf)]
+
+
+def test_find_tool_data_table_collects_config_of_every_runnable(tmp_path):
+    # A data manager and the tool consuming its data tables are separate
+    # artifacts with separate config files. Both have to reach Galaxy, otherwise
+    # a joint `planemo test data_manager.xml tool.xml` run only sees the .loc
+    # files declared by one of them.
+    data_manager = tmp_path / "data_managers" / "dm"
+    data_manager_conf = _write_tool_data_table_conf(data_manager)
+    data_manager_tool = data_manager / "data_manager" / "dm.xml"
+    data_manager_tool.parent.mkdir(parents=True)
+    data_manager_tool.touch()
+
+    consumer = tmp_path / "tools" / "consumer"
+    consumer_conf = _write_tool_data_table_conf(consumer)
+    consumer_tool = consumer / "consumer.xml"
+    consumer_tool.touch()
+
+    runnables = [
+        Runnable(str(data_manager_tool), RunnableType.galaxy_datamanager),
+        Runnable(str(consumer_tool), RunnableType.galaxy_tool),
+    ]
+
+    # Runnable order is preserved because Galaxy uses the first matching file as
+    # the write target of a data manager run.
+    assert _find_tool_data_table(runnables, test_data_dir=None) == [str(data_manager_conf), str(consumer_conf)]
+
+
+def test_find_tool_data_table_deduplicates_shared_config(tmp_path):
+    repository = tmp_path / "tools"
+    conf = _write_tool_data_table_conf(repository)
+    first = repository / "first.xml"
+    second = repository / "second.xml"
+    first.touch()
+    second.touch()
+
+    runnables = [
+        Runnable(str(first), RunnableType.galaxy_tool),
+        Runnable(str(second), RunnableType.galaxy_tool),
+    ]
+
+    assert _find_tool_data_table(runnables, test_data_dir=None) == [str(conf)]
+
+
+def test_find_tool_data_table_prefers_test_config(tmp_path):
+    consumer = tmp_path / "tools" / "consumer"
+    test_conf = _write_tool_data_table_conf(consumer)
+    (consumer / "tool_data_table_conf.xml.sample").write_text("<tables />")
+    tool = consumer / "consumer.xml"
+    tool.touch()
+
+    runnables = [Runnable(str(tool), RunnableType.galaxy_tool)]
+
+    assert _find_tool_data_table(runnables, test_data_dir=None) == [str(test_conf)]
+
+
+def test_find_tool_data_table_without_config(tmp_path):
+    tool = tmp_path / "consumer.xml"
+    tool.touch()
+
+    runnables = [Runnable(str(tool), RunnableType.galaxy_tool)]
+
+    assert _find_tool_data_table(runnables, test_data_dir=None) is None
+
+
+def test_find_tool_data_table_explicit_option_wins(tmp_path):
+    explicit_conf = tmp_path / "conf" / "tool_data_table_conf.xml"
+    explicit_conf.parent.mkdir()
+    explicit_conf.write_text("<tables />")
+    consumer = tmp_path / "tools" / "consumer"
+    _write_tool_data_table_conf(consumer)
+    tool = consumer / "consumer.xml"
+    tool.touch()
+
+    runnables = [Runnable(str(tool), RunnableType.galaxy_tool)]
+
+    assert _find_tool_data_table(runnables, test_data_dir=None, tool_data_table=(str(explicit_conf),)) == [
+        str(explicit_conf)
+    ]
